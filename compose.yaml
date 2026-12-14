@@ -1,0 +1,43 @@
+services:
+  gallery:
+    build: .
+    image: gallery:local
+    init: true
+    command: ["-config", "/etc/gallery/gallery.json"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GALLERY_PORT:-8080}:8080"
+    environment:
+      GALLERY_ROOT: /data
+      GALLERY_STATE_DIR: /state
+      GALLERY_LISTEN: :8080
+      GALLERY_USERNAME: ${GALLERY_USERNAME:?Set GALLERY_USERNAME}
+      GALLERY_PASSWORD_FILE: /run/secrets/gallery_password
+    secrets:
+      - gallery_password
+    volumes:
+      - gallery_data:/data
+      - gallery_state:/state
+      - ${GALLERY_CONFIG_FILE:-./docs/gallery.example.json}:/etc/gallery/gallery.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 768m
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+secrets:
+  gallery_password:
+    file: ${GALLERY_PASSWORD_FILE:?Set GALLERY_PASSWORD_FILE to an existing local secret file}
+volumes:
+  gallery_data:
+  gallery_state:

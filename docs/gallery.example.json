@@ -1,0 +1,19 @@
+{
+  "root": "/data",
+  "state_dir": "/state",
+  "listen": ":8080",
+  "lang_default": "zh",
+  "layout": "grid",
+  "allow_all": true,
+  "allow_settings": true,
+  "allow_tests": true,
+  "allow_tasks": true,
+  "clean_cache_allow_manual": true,
+  "upload_max_filesize": 104857600,
+  "max_request_bytes": 115343360,
+  "max_extract_bytes": 2147483648,
+  "max_extract_files": 10000,
+  "download_dir": "zip",
+  "media_concurrency": 2,
+  "media_timeout_seconds": 45
+}

@@ -1,0 +1,91 @@
+name: Release image
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the verified image to Docker Hub (requires repository secrets)'
+        type: boolean
+        default: false
+      update_latest:
+        description: 'Also update latest when publishing'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gallery-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check source and release metadata
+        id: metadata
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        run: |
+          set -eu
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo 'Publishing is only supported from main.' >&2
+            exit 1
+          fi
+          version=$(cat internal/gallery/version.txt)
+          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          {
+            echo 'tags<<TAGS'
+            echo "cppla/gallery:$version"
+            echo "cppla/gallery:sha-$GITHUB_SHA"
+            if [ "$UPDATE_LATEST" = true ]; then echo 'cppla/gallery:latest'; fi
+            echo TAGS
+          } >> "$GITHUB_OUTPUT"
+          go vet ./...
+          make race
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build native test image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: gallery:release-test
+          build-args: |
+            VERSION=${{ steps.metadata.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.created }}
+      - run: python3 scripts/test-deployment.py --mode docker --image gallery:release-test
+      - run: python3 scripts/test-lifecycle.py --mode docker --image gallery:release-test
+      - name: Sign in to Docker Hub
+        if: inputs.publish
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build all release architectures
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: ${{ inputs.publish }}
+          tags: ${{ steps.metadata.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.metadata.outputs.version }}
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.created }}
+          provenance: mode=max
+          sbom: true
+      - name: Record image digest
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          printf 'Published: %s\nImage digest: %s\nCommit: %s\n' "$PUBLISH" "$IMAGE_DIGEST" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

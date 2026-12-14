@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="{{.Language}}" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Gallery · {{.Labels.submit.Text .Language}}</title>
+    <link rel="icon" href="{{assetURL "/favicon.ico"}}" sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
+    <link rel="icon" href="{{assetURL "/logo.svg"}}" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="{{assetURL "/apple-touch-icon.png"}}" />
+    <link rel="stylesheet" href="{{assetURL "/app.css"}}" />
+    {{template "page-theme"}}
+  </head>
+  <body class="login-page">
+    <main class="login-card">
+      <header class="login-brand">
+        <img src="{{assetURL "/logo.svg"}}" width="64" height="64" alt="Gallery" />
+        <h1>Gallery</h1>
+        <p data-login-label="tagline">{{.Labels.tagline.Text .Language}}</p>
+      </header>
+      <form method="post" action="{{.Action}}">
+        <input type="hidden" name="error_format" value="html" />
+        <input type="hidden" name="token" value="{{.Token}}" />
+        <label for="username" data-login-label="username">{{.Labels.username.Text .Language}}</label>
+        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required />
+        <label for="password" data-login-label="password">{{.Labels.password.Text .Language}}</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <button type="submit" data-login-label="submit">{{.Labels.submit.Text .Language}}</button>
+        {{with .Labels.error}}<p class="login-error" role="alert" data-login-label="error">{{.Text $.Language}}</p>{{end}}
+      </form>
+      <p class="login-note" data-login-label="note">{{.Labels.note.Text .Language}}</p>
+    </main>
+    <script>
+      (() => {
+        const root = document.documentElement;
+        let language;
+        try { language = localStorage.getItem("gallery.language"); } catch {}
+        if (!language || language === root.lang) return;
+        const labels = {{.Labels}};
+        function text(label) {
+          if (label.custom && Object.hasOwn(label.custom, language)) return label.custom[language];
+          return language.startsWith("en") ? label.en : label.zh;
+        }
+        root.lang = language;
+        document.title = "Gallery · " + text(labels.submit);
+        for (const node of document.querySelectorAll("[data-login-label]")) {
+          node.textContent = text(labels[node.dataset.loginLabel]);
+        }
+      })();
+    </script>
+  </body>
+</html>

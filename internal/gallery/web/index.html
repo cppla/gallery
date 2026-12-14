@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Gallery</title>
+    <link rel="icon" href="{{assetURL "/favicon.ico"}}" sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
+    <link rel="icon" href="{{assetURL "/logo.svg"}}" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="{{assetURL "/apple-touch-icon.png"}}" />
+    <link rel="stylesheet" href="{{assetURL "/app.css"}}" />
+    {{if .CSS}}
+    <link rel="stylesheet" href="/_gallery_custom/css/custom.css" />
+    {{end}}
+    {{template "page-theme"}}
+    {{.Head}}
+  </head>
+  <body>
+    <div id="gallery-app">
+      <aside id="sidebar" aria-label="文件夹导航">
+        <a class="brand" href="/" aria-label="Gallery 首页"
+          ><img class="brand-mark" src="{{assetURL "/logo.svg"}}" width="44" height="44" alt="" />
+          <span>Gallery<small>你的文件 · 你的空间</small></span></a
+        >
+        <div class="sidebar-heading">
+          <span>文件目录</span
+          ><button
+            class="icon-button"
+            id="refresh-tree"
+            title="刷新目录"
+            aria-label="刷新目录"
+            data-icon="refresh"
+          ></button>
+        </div>
+        <nav id="directory-tree" aria-label="目录树"></nav>
+        <div class="sidebar-bottom">
+          <button id="trash-button" class="sidebar-action" data-icon="trash" hidden>回收站</button>
+          <button id="storage-button" class="sidebar-action" data-icon="activity" hidden>缓存占用</button>
+          <label class="sidebar-action sidebar-language" for="language-select" data-icon="globe">
+            <span id="language-label">语言</span><select id="language-select" aria-labelledby="language-label"></select>
+          </label>
+          <button
+            id="settings-button"
+            class="sidebar-action"
+            data-icon="settings"
+          >
+            设置与用户</button
+          ><button id="about-button" class="sidebar-action" data-icon="info">
+            关于 Gallery
+          </button>
+          <div class="session-line">
+            <span class="status-dot"></span><span id="session-user">访客</span
+            ><a id="session-link" href="?login=1">登录</a>
+          </div>
+        </div>
+      </aside>
+      <button id="sidebar-overlay" aria-label="关闭目录"></button>
+      <main id="main">
+        <header class="topbar">
+          <button
+            class="icon-button"
+            id="sidebar-toggle"
+            aria-controls="sidebar"
+            title="目录"
+            aria-label="切换目录"
+            data-icon="sidebar"
+          ></button>
+          <nav id="breadcrumbs" aria-label="当前位置"></nav>
+          <div class="topbar-end">
+            <button
+              class="icon-button"
+              id="fullscreen-button"
+              aria-label="全屏"
+              title="全屏"
+              data-icon="maximize"
+            ></button
+            ><button
+              class="icon-button"
+              id="theme-button"
+              aria-label="深色模式"
+              title="切换明暗主题"
+            ></button>
+          </div>
+        </header>
+        <div id="folder-view">
+        <button type="button" id="magnet-activity" data-icon="download" aria-haspopup="dialog" aria-controls="magnet-dialog" hidden>
+          <strong id="magnet-activity-label"></strong>
+          <span id="magnet-activity-detail"></span>
+          <span class="magnet-activity-action">查看任务</span>
+          <span data-icon="right" aria-hidden="true"></span>
+          <progress id="magnet-activity-progress" max="100" aria-hidden="true" hidden></progress>
+        </button>
+        <section class="folder-heading">
+          <div>
+            <p class="eyebrow" id="folder-kicker">文件空间</p>
+            <h1 id="folder-name">全部文件</h1>
+            <p id="folder-summary">正在加载…</p>
+          </div>
+          <div class="folder-actions">
+            <button class="button" id="create-button" data-icon="plus" aria-haspopup="menu">
+              新建</button
+            ><button
+              class="button primary"
+              id="upload-button"
+              data-icon="upload"
+            >
+              上传文件
+            </button>
+          </div>
+        </section>
+        <section class="browse-toolbar" aria-label="浏览工具">
+          <div class="album-search-controls">
+            <label class="searchbox"
+              ><span data-icon="search"></span
+              ><input
+                id="search"
+                type="search"
+                placeholder="搜索当前文件夹"
+                autocomplete="off"
+              /><kbd>/</kbd></label
+            >
+            <label class="search-scope"><input type="checkbox" id="search-subalbums" />包含子相册</label>
+          </div>
+          <button
+            type="button"
+            class="button photo-filter"
+            id="photos-only"
+            aria-pressed="false"
+            data-icon="image"
+          >只看照片</button>
+          <div class="view-controls">
+            <select id="sort" aria-label="排序">
+              <option value="name">名称</option>
+              <option value="date">修改时间</option>
+              <option value="size">大小</option>
+              <option value="type">类型</option>
+              <option value="random">随机</option></select
+            ><button
+              class="icon-button"
+              id="sort-direction"
+              title="切换排序方向"
+              aria-label="切换排序方向"
+              data-icon="arrow-down"
+            ></button>
+            <div class="divider"></div>
+            <button
+              id="layout-button"
+              aria-haspopup="menu"
+              class="button layout-button"
+              data-icon="grid"
+            >
+              网格</button
+            ><button
+              class="icon-button"
+              id="more-button"
+              aria-haspopup="menu"
+              aria-label="更多操作"
+              title="更多操作"
+              data-icon="more"
+            ></button>
+          </div>
+        </section>
+        <section id="selection-toolbar" class="selection-toolbar" hidden aria-label="所选文件操作">
+          <label>
+            <input type="checkbox" id="select-all" aria-label="全选当前结果" aria-describedby="selection-count selection-hidden" />
+            <span id="selection-count">已选 0 项</span>
+          </label>
+          <span id="selection-hidden" class="selection-hidden" hidden></span>
+          <div id="selection-actions" class="selection-actions"></div>
+          <button
+            class="icon-button clear-selection"
+            id="clear-selection"
+            aria-label="清除全部选择"
+            title="清除全部选择"
+            data-icon="close"
+          ></button>
+        </section>
+        <div class="subalbum-summary" id="subalbum-summary" hidden>
+          <p id="subalbum-status" role="status"></p>
+          <button type="button" id="jump-subalbums" class="text-button" aria-controls="subalbum-results" hidden>查看子相册结果</button>
+          <button type="button" id="retry-subalbum-search" class="button" hidden>重新搜索</button>
+        </div>
+        <div id="directory-error" hidden>
+          <h2>目录读取未完成</h2>
+          <button type="button" id="retry-directory" class="button" data-icon="refresh">重新读取</button>
+        </div>
+        <div id="list-heading" class="sort-heading" hidden>
+          <button type="button" data-sort="name">名称</button>
+          <button type="button" data-sort="date">修改时间</button>
+          <button type="button" data-sort="type">类型</button>
+          <button type="button" data-sort="size">大小</button>
+        </div>
+        <section
+          id="files"
+          class="files layout-grid"
+          aria-label="文件列表"
+          aria-live="polite"
+        ></section>
+        <div id="empty-state" hidden>
+          <span data-icon="folder"></span>
+          <h2>这里还没有文件</h2>
+          <p>将文件拖放到这里，或点击上传。</p>
+        </div>
+        <section id="subalbum-results" aria-labelledby="subalbum-heading" hidden>
+          <div class="subalbum-summary">
+            <h2 id="subalbum-heading" tabindex="-1">子相册搜索结果</h2>
+            <button type="button" id="back-to-search" class="text-button" hidden>返回搜索框</button>
+          </div>
+          <div id="subalbum-list"></div>
+        </section>
+        <footer class="content-footer">
+          <span id="footer-count"></span><span>GALLERY</span>
+        </footer>
+        </div>
+        <section id="trash-view" aria-labelledby="trash-title" hidden>
+          <header class="folder-heading">
+            <div>
+              <p class="eyebrow">文件空间</p>
+              <h1 id="trash-title" tabindex="-1">回收站</h1>
+              <p id="trash-summary" role="status"></p>
+            </div>
+            <div class="folder-actions">
+              <button id="trash-refresh" class="button" data-icon="refresh">刷新</button>
+              <button id="trash-empty" class="button danger" data-icon="trash" disabled><span id="trash-empty-label">清空回收站</span></button>
+            </div>
+          </header>
+          <div class="browse-toolbar" role="group" aria-label="回收站浏览工具">
+            <label class="searchbox"><span data-icon="search"></span><input id="trash-search" type="search" placeholder="搜索名称或原路径" aria-label="搜索名称或原路径" autocomplete="off"><kbd>/</kbd></label>
+            <div class="view-controls">
+              <select id="trash-sort" aria-label="排序">
+                <option value="name">名称</option>
+                <option value="date" selected>删除时间</option>
+                <option value="type">类型</option>
+                <option value="size">大小</option>
+              </select>
+              <button id="trash-sort-direction" class="icon-button" data-icon="arrow-down" aria-label="切换排序方向" title="切换排序方向"></button>
+              <div class="divider"></div>
+              <button id="trash-layout" class="button layout-button"></button>
+            </div>
+          </div>
+          <p id="trash-receipt" role="status" hidden></p>
+          <section id="trash-selection-toolbar" class="selection-toolbar" aria-label="所选回收站项目操作" hidden>
+            <label><input id="trash-select-all" type="checkbox" aria-label="全选当前结果" aria-describedby="trash-selection-count trash-selection-hidden"><span id="trash-selection-count"></span></label>
+            <span id="trash-selection-hidden" class="selection-hidden" hidden></span>
+            <div class="selection-actions">
+              <button id="trash-restore-selected" class="button" data-icon="refresh">恢复所选</button>
+              <button id="trash-delete-selected" class="button danger-text" data-icon="trash">永久删除所选</button>
+            </div>
+            <button id="trash-clear-selection" class="icon-button clear-selection" data-icon="close" aria-label="清除全部选择" title="清除全部选择"></button>
+          </section>
+          <div id="trash-headings" class="sort-heading" hidden>
+            <button type="button" data-sort="name">名称</button>
+            <button type="button" data-sort="date">删除时间</button>
+            <button type="button" data-sort="type">类型</button>
+            <button type="button" data-sort="size">大小</button>
+          </div>
+          <div id="trash-list" aria-live="polite"></div>
+          <button id="trash-more" type="button" class="button" hidden>显示更多项目</button>
+        </section>
+      </main>
+    </div>
+    <div id="context-menu" class="popup-menu" hidden role="menu"></div>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <div id="drop-overlay" hidden>
+      <span data-icon="upload"></span>
+      <h2>拖放文件到此处</h2>
+      <p>上传到当前文件夹</p>
+    </div>
+    <input type="file" id="file-input" multiple hidden /><input
+      type="file"
+      id="folder-input"
+      webkitdirectory
+      multiple
+      hidden
+    />
+    <section id="upload-panel" hidden aria-label="上传队列">
+      <header>
+        <strong id="upload-title">上传文件</strong
+        ><button id="upload-retry" class="text-button" hidden>重试失败</button
+        ><button id="upload-pause" class="text-button" hidden>暂停</button
+        ><button
+          id="upload-close"
+          class="icon-button"
+          aria-label="关闭上传队列"
+          data-icon="close"
+        ></button>
+      </header>
+      <p id="resume-hint" class="resume-hint" hidden></p>
+      <button id="upload-clear-completed" type="button" class="text-button" hidden>清除已完成</button>
+      <div id="upload-list"></div>
+    </section>
+    <dialog id="magnet-dialog" class="form-dialog" aria-labelledby="magnet-title">
+      <header>
+        <h2 id="magnet-title">磁力下载</h2>
+        <button id="magnet-close" class="icon-button" data-icon="close" aria-label="关闭磁力下载"></button>
+      </header>
+      <div id="magnet-content">
+        <form id="magnet-form">
+          <label for="magnet-link">磁力链接</label>
+          <textarea id="magnet-link" rows="2" placeholder="每行一条 magnet:? 链接" required autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="magnet-link-help"></textarea>
+          <p id="magnet-link-help" class="lifecycle-note" hidden>粘贴同一资源的新链接，可为已有任务补充 Tracker。</p>
+          <div class="magnet-submit-row">
+            <span class="lifecycle-note"><span>保存到</span> <bdi id="magnet-dir"></bdi></span>
+            <button id="magnet-submit" type="submit" class="button primary" data-icon="download">开始下载</button>
+          </div>
+          <p id="magnet-receipt" class="lifecycle-note" role="status" hidden></p>
+          <p id="magnet-error" class="form-error" role="alert" hidden></p>
+        </form>
+        <section id="magnet-queue" aria-label="下载任务">
+          <p id="magnet-list-status" class="lifecycle-note" role="status"></p>
+          <a id="magnet-login" class="button" hidden>重新登录</a>
+          <div id="magnet-tasks"></div>
+        </section>
+      </div>
+    </dialog>
+    <dialog id="viewer" class="viewer-dialog" aria-label="文件预览">
+      <div class="viewer-top">
+        <div>
+          <strong id="viewer-title"></strong><span id="viewer-position"></span>
+        </div>
+        <div id="viewer-tools"></div>
+        <button
+          class="icon-button"
+          id="viewer-close"
+          title="关闭"
+          aria-label="关闭预览"
+          data-icon="close"
+        ></button>
+      </div>
+      <div class="viewer-body">
+        <button
+          class="viewer-nav"
+          id="viewer-prev"
+          aria-label="上一个"
+          data-icon="left"
+        ></button>
+        <div id="viewer-stage"></div>
+        <button type="button" class="button" id="viewer-select" aria-pressed="false" hidden>
+          <span data-icon="check" aria-hidden="true"></span><span id="viewer-select-label"></span>
+        </button>
+        <button
+          class="viewer-nav"
+          id="viewer-next"
+          aria-label="下一个"
+          data-icon="right"
+        ></button>
+        <aside id="viewer-info" hidden></aside>
+      </div>
+      <div class="viewer-bottom"><span id="viewer-status"></span></div>
+      <div id="viewer-notices" class="toast-region" role="status" aria-atomic="true"></div>
+    </dialog>
+    <dialog id="form-dialog" class="form-dialog">
+      <form id="dialog-form">
+        <header>
+          <h2 id="dialog-title"></h2>
+          <button
+            type="button"
+            class="icon-button"
+            id="dialog-close"
+            aria-label="关闭"
+            data-icon="close"
+          ></button>
+        </header>
+        <div id="dialog-content"></div>
+        <footer>
+          <button type="button" class="button" id="dialog-cancel">取消</button
+          ><button class="button primary" id="dialog-submit" type="submit">
+            确定
+          </button>
+        </footer>
+      </form>
+    </dialog>
+    <dialog id="settings-dialog" class="settings-dialog">
+      <header>
+        <div>
+          <p class="eyebrow">空间管理</p>
+          <h2>设置与用户</h2>
+        </div>
+        <button
+          class="icon-button"
+          id="settings-close"
+          aria-label="关闭设置"
+          data-icon="close"
+        ></button>
+      </header>
+      <div class="settings-body">
+        <aside>
+          <button id="settings-global" class="settings-tab">全局设置</button>
+          <div class="sidebar-heading">
+            <span>用户</span
+            ><button
+              id="settings-add-user"
+              class="icon-button"
+              aria-label="添加用户"
+              data-icon="plus"
+            ></button>
+          </div>
+          <nav id="settings-users"></nav>
+        </aside>
+        <section>
+          <div class="settings-editor-heading">
+            <h3 id="settings-title">全局设置</h3>
+            <div>
+              <button id="settings-rename-user" class="text-button">
+                重命名</button
+              ><button
+                id="settings-delete-user"
+                class="text-button danger-text"
+              >
+                删除用户
+              </button>
+            </div>
+          </div>
+          <p class="muted">
+            使用 JSON 配置浏览偏好、文件权限和用户目录。更改保存后生效。
+          </p>
+          <textarea
+            id="settings-editor"
+            spellcheck="false"
+            aria-label="JSON 设置"
+          ></textarea>
+          <p id="settings-message" role="status"></p>
+        </section>
+      </div>
+      <footer>
+        <button id="settings-diagnostics" class="button" data-icon="activity">
+          运行诊断</button
+        ><button id="settings-cache" class="button" data-icon="refresh">
+          清理缓存</button
+        ><span class="spacer"></span
+        ><button class="button primary" id="settings-save">保存设置</button>
+      </footer>
+    </dialog>
+    <script>
+      globalThis.__GALLERY__={{.Config}};
+    </script>
+    <script src="{{assetURL "/app.js"}}" defer></script>
+    {{if .JS}}
+    <script src="/_gallery_custom/js/custom.js" defer></script>
+    {{end}} {{.Footer}}
+  </body>
+</html>
+
+{{define "page-theme"}}
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#fcfcfc" />
+    <script>
+      function applyGalleryTheme(theme) {
+        const root = document.documentElement;
+        root.dataset.theme = theme;
+        document.querySelector('meta[name="color-scheme"]').content = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          getComputedStyle(root).getPropertyValue("--bg").trim();
+      }
+      try {
+        applyGalleryTheme(localStorage.getItem("gallery.theme") === "dark" ? "dark" : "light");
+      } catch {
+        applyGalleryTheme("light");
+      }
+    </script>
+{{end}}

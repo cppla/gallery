@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="gallery-title">
+  <title id="gallery-title">Gallery photo album</title>
+  <rect width="64" height="64" rx="16" fill="#0f6cbd"/>
+  <rect x="11" y="13" width="35" height="31" rx="4" transform="rotate(-12 28.5 28.5)" fill="#82bdf1"/>
+  <rect x="16" y="21" width="38" height="31" rx="4" fill="#ffffff" stroke="#11558c" stroke-width="1.25"/>
+  <rect x="20" y="25" width="30" height="20" rx="2" fill="#dfedfa"/>
+  <circle cx="42" cy="31" r="3.5" fill="#458ac6"/>
+  <path d="m20 41 9-9 10 10 5-5 6 6v1a1 1 0 0 1-1 1H21a1 1 0 0 1-1-1z" fill="#104f85"/>
+</svg>

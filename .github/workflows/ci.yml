@@ -1,0 +1,94 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upload-ui:
+    # Keep the runner within the pinned Playwright release's supported OS set.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go build -trimpath -o bin/gallery ./cmd/gallery
+      - name: Install browser test dependencies
+        run: |
+          npm install --prefix .cache/ui-test --no-save --no-audit --no-fund playwright@1.58.2
+          # The hosted runner supplies Chrome for media playback and PDF viewer tests.
+          google-chrome --version
+          .cache/ui-test/node_modules/.bin/playwright install --only-shell chromium
+      - name: Install media test tools
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v pdftoppm >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg poppler-utils
+          fi
+      - name: Application and settings browser regression
+        run: node scripts/test-ui.cjs bin/gallery
+      - name: Upload queue browser regression
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: node scripts/test-upload-queue.cjs bin/gallery
+      - name: Large-directory and thumbnail browser regression
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: node scripts/test-browse-performance.cjs bin/gallery
+      - name: Thumbnail compatibility with proxy CSP
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: python3 scripts/test-thumbnail-csp.py --mode binary --binary bin/gallery --report test-results/thumbnail-csp.json
+      - name: Lifecycle and resumable upload browser regression
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: node scripts/test-lifecycle.cjs bin/gallery
+      - name: Acknowledgment runtime browser regression
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: python3 scripts/test-resume-ack-runtime.py --mode binary --binary bin/gallery --report test-results/resume-ack-runtime.json
+      - name: Text editor save ordering regression
+        env:
+          PLAYWRIGHT_CHANNEL: bundled
+        run: python3 scripts/test-resume-ack-runtime.py --suite editor --mode binary --binary bin/gallery --report test-results/editor-save.json
+      - name: Upload browser diagnostics on failure
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-regression-results
+          retention-days: 7
+          path: |
+            test-results/ui*
+            test-results/upload-queue*
+            test-results/browse-performance*
+            test-results/thumbnail-csp*
+            test-results/lifecycle-ui*
+            test-results/resume-ack-runtime*
+            test-results/editor-save*
+          if-no-files-found: ignore
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go vet ./...
+      - name: Go vulnerability scan
+        run: |
+          GOTOOLCHAIN=go1.27.5 go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - run: make race
+      - name: Cross-compile Linux binaries
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/gallery-linux-amd64 ./cmd/gallery
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o bin/gallery-linux-arm64 ./cmd/gallery
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -o bin/gallery-linux-armv7 ./cmd/gallery
