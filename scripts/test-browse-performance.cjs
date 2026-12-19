@@ -465,6 +465,9 @@ async function checkSelection(page) {
   await row.getByRole("checkbox").check();
   await page.locator("#clear-selection").press("Enter");
   assert.ok(await row.getByRole("checkbox").evaluate(input => input === document.activeElement && !input.checked));
+  await row.getByRole("checkbox").check();
+  await page.locator("#select-all").click();
+  assert.ok(await row.getByRole("checkbox").evaluate(input => input === document.activeElement && !input.checked));
   await page.getByRole("button", { name: "清除搜索" }).click();
   record("both desktop lists expose file actions and return keyboard focus after closing menus and clearing picks");
   await page.locator("#sort").selectOption("name");

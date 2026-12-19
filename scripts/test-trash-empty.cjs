@@ -271,6 +271,9 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   assert.deepEqual((await trash.locator('.trash-path').allTextContents()).sort(),selectedPaths);
   await checkbox(paths[0]).check();
   await toolbar.locator('#trash-select-all').check();
+  await search.press('Escape');
+  assert.ok(await search.evaluate(input=>!input.value&&input===document.activeElement));
+  assert.equal(await trash.locator('.trash-entry input:checked').count(),2);
   await search.fill(paths[2]);
   assert.equal(await checkbox(paths[2]).isChecked(),false);
   assert.match(await toolbar.locator('#trash-selection-hidden').innerText(),/2/);

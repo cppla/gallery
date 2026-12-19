@@ -325,8 +325,17 @@ async function assertTheme(page, theme) {
     await searchField.press("ControlOrMeta+a");
     assert.equal(await searchField.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd)), "png");
     assert.equal(await page.locator("#selection-toolbar").isVisible(), false);
-    await searchField.fill("");
     record("album shortcuts work with a focused photo checkbox and preserve native text selection in search");
+    await firstPick.check();
+    await searchField.fill("02.png");
+    // Synthetic keys exercise the app even in browsers that clear search fields natively.
+    await searchField.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+    assert.equal(await searchField.inputValue(), "02.png");
+    await searchField.dispatchEvent("keydown", { key: "Escape" });
+    assert.ok(await searchField.evaluate(input => !input.value && input === document.activeElement));
+    assert.ok(await firstPick.isChecked());
+    await firstPick.press("Escape");
+    record("Escape clears the album query without losing picks or interrupting composition");
     // Hold the metadata response while the real file endpoint serves the image.
     let releaseMetadata;
     const metadataGate = new Promise(resolve => { releaseMetadata = resolve; });

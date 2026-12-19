@@ -1515,6 +1515,11 @@
     $("subalbum-list").replaceChildren();
     updateSubalbumLinks();
   }
+  function clearSearch(input) {
+    input.value = "";
+    input.focus();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
   function scheduleSubalbumSearch(restoreTop = 0) {
     clearSubalbumResults();
     if (S.trash || directorySessionError) return;
@@ -2375,12 +2380,20 @@
     savePicks();
     updateSelection();
   }
+  function rememberSelectionFocus(toolbar, list, search) {
+    if (!toolbar.contains(document.activeElement)) return;
+    // Find the previous pick before its checkbox is reset. A tap should not
+    // scroll to an offscreen row or open the keyboard when there are no matches.
+    const keyboard = document.activeElement.matches(":focus-visible");
+    const pick = list.querySelector("input:checked") || list.querySelector("input");
+    if (pick) return () => pick.focus({ preventScroll: !keyboard });
+    if (keyboard) return () => search.focus();
+  }
   function updateSelection() {
     updateViewerSelection();
     const n = S.selected.size;
     const toolbar = $("selection-toolbar");
-    const leavingToolbar = !n && toolbar.contains(document.activeElement) && document.activeElement.matches(":focus-visible");
-    const previousPick = leavingToolbar && $("files").querySelector("input:checked");
+    const restoreFocus = n ? null : rememberSelectionFocus(toolbar, $("files"), $("search"));
     const visibleSelected = n && (S.search.trim() || S.photosOnly)
       ? S.visible.reduce((count, file) => count + Number(S.selected.has(file.path)), 0) : n;
     const hiddenCount = n - visibleSelected;
@@ -2398,7 +2411,7 @@
       card.setAttribute("aria-selected", yes);
       card.querySelector("input").checked = yes;
     });
-    if (leavingToolbar) (previousPick || $("files").querySelector("input") || $("search")).focus();
+    restoreFocus?.();
     const actions = $("selection-actions");
     const fs = n ? selectedFiles() : [];
     const previous = menuState?.selection;
@@ -5980,9 +5993,9 @@
   function updateTrashSelection() {
     const count = trashLoaded ? selectedTrashIDs.size : 0;
     const toolbar = $("trash-selection-toolbar");
-    const leavingToolbar = S.trash && !trashBusy && !count && toolbar.contains(document.activeElement);
     const list = $("trash-list");
-    const previousPick = leavingToolbar && list.querySelector("input:checked");
+    const restoreFocus = S.trash && !trashBusy && !count
+      ? rememberSelectionFocus(toolbar, list, $("trash-search")) : null;
     list.classList.toggle("selection-mode", count > 0);
     for (const check of list.querySelectorAll("input[data-trash-id]")) {
       check.checked = selectedTrashIDs.has(check.dataset.trashId);
@@ -6000,7 +6013,7 @@
     selectAll.checked = visibleSelected > 0 && visibleSelected === trashMatches.length;
     selectAll.indeterminate = visibleSelected > 0 && visibleSelected < trashMatches.length;
     selectAll.disabled = trashBusy || !trashMatches.length;
-    if (leavingToolbar) (previousPick || list.querySelector("input") || $("trash-search")).focus();
+    restoreFocus?.();
   }
   function selectVisibleTrash(checked) {
     for (const entry of trashMatches) {
@@ -6220,12 +6233,7 @@
         else await document.documentElement.requestFullscreen();
       });
     for (const button of document.querySelectorAll(".search-clear")) {
-      button.onclick = () => {
-        const input = $(button.getAttribute("aria-controls"));
-        input.value = "";
-        input.focus();
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      };
+      button.onclick = () => clearSearch($(button.getAttribute("aria-controls")));
     }
     $("search").addEventListener("input", (e) => {
       S.search = e.target.value;
@@ -6503,6 +6511,12 @@
           e.preventDefault();
           closeMobileSidebar();
         }
+        return;
+      }
+      // Some browsers leave search fields unchanged on Escape. Let the IME handle it while composing.
+      if (e.key === "Escape" && !e.isComposing && e.target.matches(".searchbox input") && e.target.value) {
+        e.preventDefault();
+        clearSearch(e.target);
         return;
       }
       if (S.trash) return trashKeydown(e, typing);
