@@ -105,9 +105,35 @@
   };
   const english = {
     "你的文件 · 你的空间": "Your files · Your space",
+    "Gallery 首页": "Gallery home",
+    文件夹导航: "Folder navigation",
+    目录树: "Folder tree",
+    关闭目录: "Close folders",
+    切换目录: "Toggle folders",
+    当前位置: "Current location",
+    浏览工具: "Browsing tools",
+    更多操作: "More actions",
+    所选文件操作: "Selected file actions",
+    文件列表: "File list",
+    文件预览: "File preview",
+    上传队列: "Upload queue",
+    关闭上传队列: "Close upload queue",
+    关闭设置: "Close settings",
+    "JSON 设置": "JSON settings",
     文件目录: "FOLDERS",
     设置与用户: "Settings & users",
     "关于 Gallery": "About Gallery",
+    "你的文件，你的空间。": "Your files, your space.",
+    版本: "Version",
+    提交: "Commit",
+    构建时间: "Built",
+    "支持图片、音视频、文档预览与文件管理。": "Preview photos, audio, videos and documents, and manage your files.",
+    搜索当前目录: "Search this folder",
+    选择全部文件: "Select all files",
+    关闭预览或取消选择: "Close the preview or clear the selection",
+    "浏览上一个 / 下一个": "Previous / next item",
+    空格: "Space",
+    "播放 / 暂停幻灯片": "Play / pause slideshow",
     访客: "Guest",
     登录: "Sign in",
     退出: "Sign out",
@@ -139,6 +165,7 @@
     上传文件: "Upload files",
     上传文件夹: "Upload folder",
     搜索当前文件夹: "Search this folder",
+    清除搜索: "Clear search",
     包含子相册: "Include subalbums",
     搜索当前及子相册: "Search this album and subalbums",
     子相册搜索结果: "Results in subalbums",
@@ -257,6 +284,24 @@
     复制目录链接: "Copy folder link",
     运行诊断: "Diagnostics",
     清理缓存: "Clear cache",
+    缓存占用: "Cache usage",
+    "已清理 {n} 个缓存文件": "Removed {n} cached files",
+    "已清理 1 个缓存文件": "Removed 1 cached file",
+    "缩略图和媒体信息缓存保存在资料目录中，重建容器后可继续使用。到期后自动清理；设置容量上限时也会按容量清理。":
+      "Cached thumbnails and media information stay in the data folder when you rebuild the container. Gallery removes expired entries and enforces any storage limit you set.",
+    已使用: "Space used",
+    "已统计（扫描未完成）": "Space used so far",
+    容量上限: "Storage limit",
+    缓存文件: "Cached files",
+    保留期限: "Retention period",
+    "{n} 小时": "{n} hours",
+    "1 小时": "1 hour",
+    状态: "Status",
+    "扫描未完成，暂停使用缓存": "Cache paused until the scan finishes",
+    正常: "Active",
+    已关闭: "Off",
+    "每分钟检查过期缓存；保留期限从缓存生成时起算。":
+      "Gallery checks for expired entries every minute. The retention period starts when each entry is created.",
     查看上传队列: "Upload queue",
     磁力下载: "Magnet downloads",
     磁力下载中: "Downloading",
@@ -478,7 +523,7 @@
         : [];
     for (const n of nodes) {
       // Card names and their tooltips contain literal filenames.
-      if (n.matches(".file-card, .file-name")) continue;
+      if (n.matches(".file-card, .file-name, .file-type")) continue;
       for (const attr of ["placeholder", "title", "aria-label"]) {
         const value = translation[n.getAttribute(attr)];
         if (typeof value === "string") n.setAttribute(attr, value);
@@ -1476,7 +1521,7 @@
     const enabled = S.searchSubalbums, query = S.search.trim();
     $("search-subalbums").checked = enabled;
     const placeholder = enabled ? "搜索当前及子相册" : "搜索当前文件夹";
-    $("search").placeholder = translation[placeholder] || placeholder;
+    $("search").placeholder = $("search").ariaLabel = localized(placeholder);
     $("subalbum-summary").hidden = !enabled || !query;
     $("retry-subalbum-search").hidden = true;
     if (!enabled || !query) return;
@@ -2231,12 +2276,14 @@
     menu.setAttribute("aria-haspopup", "menu");
     menu.addEventListener("click", (e) => e.stopPropagation());
     const category = f.is_dir ? "文件夹" : "文件";
+    const type = el("span", "file-type", f.ext?.toUpperCase() || localized(category));
+    if (f.ext) type.title = type.textContent;
     card.append(
       checkLabel,
       preview,
       details,
       el("span", "file-date", date(f.mtime)),
-      el("span", "file-type", f.ext?.toUpperCase() || translation[category] || category),
+      type,
       el("span", "file-size", f.is_dir ? "—" : bytes(f.filesize)),
       menu,
     );
@@ -2331,10 +2378,13 @@
   function updateSelection() {
     updateViewerSelection();
     const n = S.selected.size;
+    const toolbar = $("selection-toolbar");
+    const leavingToolbar = !n && toolbar.contains(document.activeElement) && document.activeElement.matches(":focus-visible");
+    const previousPick = leavingToolbar && $("files").querySelector("input:checked");
     const visibleSelected = n && (S.search.trim() || S.photosOnly)
       ? S.visible.reduce((count, file) => count + Number(S.selected.has(file.path)), 0) : n;
     const hiddenCount = n - visibleSelected;
-    $("selection-toolbar").hidden = n === 0;
+    toolbar.hidden = n === 0;
     $("selection-count").textContent = (translation["已选 {n} 项"] || "已选 {n} 项").replace("{n}", n);
     $("selection-hidden").textContent = hiddenCount
       ? (translation["{n} 项不在当前结果中"] || "{n} 项不在当前结果中").replace("{n}", hiddenCount) : "";
@@ -2348,6 +2398,7 @@
       card.setAttribute("aria-selected", yes);
       card.querySelector("input").checked = yes;
     });
+    if (leavingToolbar) (previousPick || $("files").querySelector("input") || $("search")).focus();
     const actions = $("selection-actions");
     const fs = n ? selectedFiles() : [];
     const previous = menuState?.selection;
@@ -2421,6 +2472,8 @@
       if (entry.active) b.classList.add("active");
       m.append(b);
     });
+    // Translate before measuring so longer menu labels also fit at the right edge.
+    if (Object.keys(translation).length) translateUI(m);
     m.hidden = false;
     const rect = m.getBoundingClientRect();
     m.style.left =
@@ -5110,7 +5163,7 @@
   }
   async function cleanCache() {
     const result = await api("clean_cache", {});
-    toast("已清理 " + (result.removed || 0) + " 个缓存文件");
+    toast(countLabel("已清理 {n} 个缓存文件", result.removed || 0));
   }
   async function showStorage() {
     const data=await api("cache_stats",{},"GET");
@@ -5118,7 +5171,7 @@
       box.append(el("p","lifecycle-note","缩略图和媒体信息缓存保存在资料目录中，重建容器后可继续使用。到期后自动清理；设置容量上限时也会按容量清理。"));
       const dl=el("dl","storage-stats");
       const values={[data.scan_complete?"已使用":"已统计（扫描未完成）"]:bytes(data.bytes),"容量上限":data.max_bytes>0?bytes(data.max_bytes):"不限容量","缓存文件":String(data.files),
-        "保留期限":data.max_age_hours+" 小时","状态":!data.scan_complete?"扫描未完成，暂停使用缓存":data.enabled?"正常":"已关闭"};
+        "保留期限":countLabel("{n} 小时", data.max_age_hours),"状态":!data.scan_complete?"扫描未完成，暂停使用缓存":data.enabled?"正常":"已关闭"};
       Object.entries(values).forEach(([key,value])=>dl.append(el("dt","",key),el("dd","",value)));
       box.append(dl,el("p","lifecycle-note","每分钟检查过期缓存；保留期限从缓存生成时起算。"));
       return true;
@@ -6036,9 +6089,9 @@
       (box) => {
         box.append(
           el("p", "", "你的文件，你的空间。"),
-          el("p", "", "版本 " + (C.version || "dev")),
-          el("p", "build-revision", "提交 " + (C.revision || "unknown")),
-          el("p", "lifecycle-note", "构建时间 " + (C.build_time || "unknown")),
+          el("p", "", localized("版本") + " " + (C.version || "dev")),
+          el("p", "build-revision", localized("提交") + " " + (C.revision || "unknown")),
+          el("p", "lifecycle-note", localized("构建时间") + " " + (C.build_time || "unknown")),
           el("p", "", "支持图片、音视频、文档预览与文件管理。"),
         );
         const shortcuts = el("ul");
@@ -6050,7 +6103,7 @@
           ["空格", "播放 / 暂停幻灯片"],
           ["Ctrl / ⌘ + S", "保存文本"],
         ].forEach(([key, val]) =>
-          shortcuts.append(el("li", "", key + "　" + val)),
+          shortcuts.append(el("li", "", localized(key) + "　" + localized(val))),
         );
         box.append(shortcuts);
         return true;
@@ -6166,6 +6219,14 @@
         if (document.fullscreenElement) await document.exitFullscreen();
         else await document.documentElement.requestFullscreen();
       });
+    for (const button of document.querySelectorAll(".search-clear")) {
+      button.onclick = () => {
+        const input = $(button.getAttribute("aria-controls"));
+        input.value = "";
+        input.focus();
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+    }
     $("search").addEventListener("input", (e) => {
       S.search = e.target.value;
       scheduleSubalbumSearch();

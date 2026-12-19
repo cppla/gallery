@@ -110,15 +110,12 @@
         </section>
         <section class="browse-toolbar" aria-label="浏览工具">
           <div class="album-search-controls">
-            <label class="searchbox"
-              ><span data-icon="search"></span
-              ><input
-                id="search"
-                type="search"
-                placeholder="搜索当前文件夹"
-                autocomplete="off"
-              /><kbd>/</kbd></label
-            >
+            <div class="searchbox">
+              <span data-icon="search"></span>
+              <input id="search" type="search" placeholder="搜索当前文件夹" aria-label="搜索当前文件夹" autocomplete="off">
+              <kbd aria-hidden="true">/</kbd>
+              <button type="button" class="search-clear" data-icon="close" aria-controls="search" aria-label="清除搜索" title="清除搜索"></button>
+            </div>
             <label class="search-scope"><input type="checkbox" id="search-subalbums" />包含子相册</label>
           </div>
           <button
@@ -225,7 +222,12 @@
             </div>
           </header>
           <div class="browse-toolbar" role="group" aria-label="回收站浏览工具">
-            <label class="searchbox"><span data-icon="search"></span><input id="trash-search" type="search" placeholder="搜索名称或原路径" aria-label="搜索名称或原路径" autocomplete="off"><kbd>/</kbd></label>
+            <div class="searchbox">
+              <span data-icon="search"></span>
+              <input id="trash-search" type="search" placeholder="搜索名称或原路径" aria-label="搜索名称或原路径" autocomplete="off">
+              <kbd aria-hidden="true">/</kbd>
+              <button type="button" class="search-clear" data-icon="close" aria-controls="trash-search" aria-label="清除搜索" title="清除搜索"></button>
+            </div>
             <div class="view-controls">
               <select id="trash-sort" aria-label="排序">
                 <option value="name">名称</option>

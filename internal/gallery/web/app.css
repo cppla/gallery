@@ -556,6 +556,7 @@ button svg {
   position: absolute;
   left: 11px;
   display: flex;
+  pointer-events: none;
 }
 .searchbox svg {
   width: 16px;
@@ -563,10 +564,31 @@ button svg {
 }
 .searchbox input {
   padding: 9px 33px;
+  min-width: 0;
   width: 100%;
   background: var(--panel);
   font-size: 12px;
   outline-offset: 2px;
+}
+.searchbox input::-webkit-search-cancel-button {
+  display: none;
+}
+.search-clear {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 1px;
+  width: 34px;
+  height: calc(100% - 2px);
+  border-radius: 5px;
+}
+.search-clear:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.searchbox input:placeholder-shown ~ .search-clear,
+.searchbox input:not(:placeholder-shown) ~ kbd {
+  display: none;
 }
 .searchbox kbd {
   position: absolute;
@@ -717,14 +739,14 @@ button svg {
   background: var(--panel);
   grid-template-columns: minmax(0, 1fr) 145px 85px 85px;
   gap: 9px;
-  padding: 0 16px 0 48px;
+  padding: 0 48px 0 80px;
   border-bottom: 1px solid var(--line);
   font-size: 10px;
   color: var(--muted);
   letter-spacing: 0.04em;
 }
 #list-heading:has(+ .layout-image-list) {
-  padding-left: 75px;
+  padding-left: 107px;
 }
 .sort-heading button[data-sort] {
   display: inline-flex;
@@ -804,9 +826,9 @@ button svg {
   z-index: 3;
   box-shadow: 0 1px 4px #0001;
 }
-.file-menu-button svg {
-  width: 16px;
-  height: 16px;
+.file-menu-button svg,
+[data-icon="more"] svg {
+  stroke-width: 3.2;
 }
 .file-card:hover .file-menu-button,
 .file-menu-button:focus-visible {
@@ -1017,7 +1039,7 @@ button svg {
   grid-template-columns: 27px minmax(0, 1fr) 145px 85px 85px;
   align-items: center;
   gap: 9px;
-  padding: 8px 16px 8px 12px;
+  padding: 8px 48px 8px 44px;
   border-radius: 5px;
   min-height: 43px;
 }
@@ -1036,18 +1058,26 @@ button svg {
   width: 22px;
   height: 22px;
 }
-.layout-list .file-check,
-.layout-image-list .file-check {
-  left: 11px;
+:is(.layout-list, .layout-image-list) :is(.file-check, .file-menu-button) {
+  width: 44px;
+  height: min(100%, 44px);
   top: 50%;
   transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
+  opacity: 1;
   box-shadow: none;
+  background: transparent;
 }
-.layout-list .file-menu-button,
-.layout-image-list .file-menu-button {
-  display: none;
+:is(.layout-list, .layout-image-list) .file-check {
+  left: 0;
+}
+:is(.layout-list, .layout-image-list) .file-menu-button {
+  right: 0;
+  color: var(--muted);
+  outline-offset: -3px;
+}
+:is(.layout-list, .layout-image-list) .file-menu-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .layout-list .file-details,
 .layout-image-list .file-details {
@@ -1069,6 +1099,11 @@ button svg {
 .layout-image-list .file-size {
   display: block;
 }
+.file-type {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .layout-list .file-size,
 .layout-image-list .file-size {
   text-align: right;
@@ -1086,9 +1121,6 @@ button svg {
 .layout-image-list .file-preview > svg {
   width: 28px;
   height: 28px;
-}
-.layout-image-list .file-check {
-  left: 20px;
 }
 .layout-image-list .file-preview:has(img[data-ready]) > svg,
 .layout-grid .file-preview:has(img[data-ready]) > svg,
@@ -2293,27 +2325,15 @@ button.upload-row-name {
   .tree-toggle {
     width: 44px;
   }
-  :is(.layout-list, .layout-image-list) .file-card {
-    padding-inline: 44px 48px;
-  }
-  .sort-heading button[data-sort] {
+  .sort-heading button[data-sort], .searchbox input {
     min-height: 44px;
   }
-  :is(.layout-list, .layout-image-list) .file-check,
-  :is(.layout-list, .layout-image-list) .file-menu-button {
+  .search-clear {
     width: 44px;
-    height: min(100%, 44px);
-    top: 50%;
-    transform: translateY(-50%);
-    opacity: 1;
-    box-shadow: none;
-    background: transparent;
+    height: 100%;
   }
-  :is(.layout-list, .layout-image-list) .file-check { left: 0; }
-  :is(.layout-list, .layout-image-list) .file-menu-button {
-    display: inline-flex;
-    right: 0;
-    color: var(--muted);
+  .searchbox input:not(:placeholder-shown) {
+    padding-right: 45px;
   }
   #upload-panel .icon-button,
   #upload-panel .upload-row .icon-button {
@@ -2367,10 +2387,6 @@ button.upload-row-name {
     width: 44px;
     height: 44px;
   }
-}
-@media (min-width: 801px) and (pointer: coarse) {
-  #list-heading { padding-inline: 80px 48px; }
-  #list-heading:has(+ .layout-image-list) { padding-left: 107px; }
 }
 @media (max-width: 560px) {
   .viewer-body:has(#viewer-info:not([hidden])) {
@@ -2523,7 +2539,7 @@ button.upload-row-name {
 .trash-type { grid-area: type; overflow-wrap: anywhere; }
 .trash-size { grid-area: size; text-align: right; }
 .trash-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 5px; }
-.trash-actions .button { justify-content: center; min-height: 30px; padding: 5px 7px; font-size: 11px; }
+.trash-actions .button { justify-content: center; min-height: 30px; padding: 5px 7px; font-size: 11px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .trash-actions .button svg { width: 13px; height: 13px; }
 .trash-restore-note { grid-area: note; color: var(--danger); }
 .trash-entry:focus-within .file-check { opacity: 1; }
@@ -2569,12 +2585,15 @@ button.upload-row-name {
  #trash-view { --trash-columns: 27px minmax(0, 1fr) 94px 44px 54px 132px; }
  #trash-list.layout-list .trash-actions .button svg { display: none; }
 }
-@media (max-width: 600px) {
- .browse-toolbar {
+@media (max-width: 640px), (min-width: 801px) and (max-width: 1030px) {
+ #folder-view .browse-toolbar {
    display: grid;
-   grid-template-columns: 1fr auto;
+   grid-template-columns: minmax(0, 1fr) auto;
+   gap: 8px;
  }
  .browse-toolbar .album-search-controls { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
  .search-scope { min-height: 44px; }
  #trash-view .folder-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
  #trash-selection-toolbar .selection-actions .button { flex: 1 1 0; }
@@ -2583,7 +2602,7 @@ button.upload-row-name {
  #trash-view .view-controls { margin-left: auto; }
  #trash-list.layout-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
  #trash-list.layout-list .trash-entry {
-   grid-template-columns: 27px minmax(0, 1fr) auto;
+   grid-template-columns: 27px minmax(0, 1fr) clamp(54px, 20%, 76px);
    grid-template-areas: "preview details size" ". date type" ". actions actions" ". note note";
    padding-inline: 44px 8px;
  }
@@ -2604,7 +2623,7 @@ button.upload-row-name {
 }
 
 @media (max-width: 800px) {
- .browse-toolbar .searchbox, .browse-toolbar .searchbox input { min-width: 0; }
+ .browse-toolbar .searchbox { min-width: 0; }
  .browse-toolbar .view-controls { flex-shrink: 0; }
- #trash-sort { max-width: none; }
 }
+#trash-sort { max-width: none; }

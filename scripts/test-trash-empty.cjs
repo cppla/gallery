@@ -31,7 +31,9 @@ async function testTrashEmpty({page,data,api,record,until,report}) {
     const search=trash.locator('#trash-search');
     await search.fill(names[2]);
     assert.deepEqual(await trash.locator('.trash-path').allTextContents(),[names[2]]);
-    await search.fill('');
+    await trash.getByRole('button',{name:'清除搜索'}).click();
+    assert.ok(await search.evaluate(input=>input===document.activeElement&&!input.value));
+    assert.equal(await trash.locator('.trash-entry').count(),3);
     const list=trash.locator('#trash-list');
     const wasList=await list.evaluate(el=>el.classList.contains('layout-list'));
     await trash.locator('#trash-layout').click();
@@ -178,7 +180,8 @@ async function testTrashEmpty({page,data,api,record,until,report}) {
 }
 
 async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}) {
-  const paths=['来源甲/笔记.txt','来源乙/笔记.txt','整本相册'];
+  const note='笔记.verylongfileextensionforanarchive';
+  const paths=['来源甲/'+note,'来源乙/'+note,'整本相册'];
   const items=paths.map((path,index)=>({path,is_dir:index===2}));
   const nested=path.join(data,paths[2],'照片.txt');
   for(const [index,name] of paths.slice(0,2).entries()) {
@@ -195,6 +198,17 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   };
   const checkbox=name=>trash.getByRole('checkbox',{name:'选择 '+name,exact:true});
   await recycle(items);
+  const list=trash.locator('#trash-list');
+  const wasGrid=await list.evaluate(el=>el.classList.contains('layout-grid'));
+  if(wasGrid)await trash.locator('#trash-layout').click();
+  await page.setViewportSize({width:320,height:720});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#main')).marginLeft==='0px');
+  const entry=trash.getByRole('article',{name:note,exact:true}).filter({hasText:paths[0]});
+  assert.ok((await entry.locator('.file-details').boundingBox()).width>=100);
+  assert.ok(await entry.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  await page.setViewportSize({width:1440,height:1000});
+  if(wasGrid)await trash.locator('#trash-layout').click();
+  record('long extensions leave room for the original path in a 320px recycle bin list');
   await fs.writeFile(path.join(data,paths[1]),'live replacement');
   await checkbox(paths[0]).check();
   await checkbox(paths[1]).check();

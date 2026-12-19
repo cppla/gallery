@@ -446,11 +446,27 @@ async function checkPictureLayouts(page, proxy) {
 }
 
 async function checkSelection(page) {
-  await selectLayout(page, "列表"); await top(page);
   await page.locator("#search").fill("file-1499.txt");
   await until(async () => (await page.locator("#files .file-card").count()) === 1, "search finds offscreen entry");
-  assert.equal(await card(page, "file-1499.txt").count(), 1);
-  await page.locator("#search").fill("");
+  const row = card(page, "file-1499.txt");
+  for (const layout of ["缩略列表", "列表"]) {
+    await selectLayout(page, layout);
+    const more = row.getByRole("button", { name: "操作 file-1499.txt" });
+    assert.ok(await row.evaluate(item => {
+      const rect = selector => item.querySelector(selector).getBoundingClientRect();
+      return rect(".file-check").right <= rect(".file-preview").left &&
+        rect(".file-size").right <= rect(".file-menu-button").left;
+    }), layout + " has separate targets for selection, opening and actions");
+    await more.press("Enter");
+    await page.getByRole("menuitem", { name: "重命名", exact: true }).waitFor();
+    await page.keyboard.press("Escape");
+    assert.ok(await more.evaluate(button => button === document.activeElement));
+  }
+  await row.getByRole("checkbox").check();
+  await page.locator("#clear-selection").press("Enter");
+  assert.ok(await row.getByRole("checkbox").evaluate(input => input === document.activeElement && !input.checked));
+  await page.getByRole("button", { name: "清除搜索" }).click();
+  record("both desktop lists expose file actions and return keyboard focus after closing menus and clearing picks");
   await page.locator("#sort").selectOption("name");
   const column = key => page.locator(`#list-heading button[data-sort="${key}"]`);
   const firstPath = () => page.locator("#files .file-card").first().getAttribute("data-path");
