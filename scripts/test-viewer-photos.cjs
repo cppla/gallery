@@ -688,6 +688,10 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     });
     const initialCamera = await camera();
     const px = Math.round(area.x + area.width / 2), py = Math.round(area.y + area.height / 2);
+    await page.evaluate(() => {
+      document.addEventListener("touchmove", event => { window.panoramaTouchHandled = event.defaultPrevented; },
+        { once: true, passive: true });
+    });
     await touch("touchStart", pair(px, py, 25));
     await touch("touchMove", pair(px, py, 50));
     const magnified = await camera();
@@ -701,6 +705,8 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal(panned.zoom, magnified.zoom);
     await zoom.tap();
     assert.equal((await camera()).zoom, initialCamera.zoom);
+    assert.equal(await page.evaluate(() => window.panoramaTouchHandled), true,
+      "panorama gestures must suppress a native fling before the next toolbar tap");
     await zoom.tap();
     assert.ok(Math.abs((await camera()).zoom - magnified.zoom) < 0.01);
     await exit.tap();

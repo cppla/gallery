@@ -3780,10 +3780,10 @@
       bounds.disconnect();
       stage.classList.remove("photo-gesture");
     }, { once: true });
-    // Chromium can consume the next toolbar tap to stop a native fling after
-    // a swipe or pan that the photo viewer already handled.
+    // Chromium can consume the next toolbar tap to stop a native fling.
+    // The panorama canvas handles gestures with its own pointer map.
     stage.addEventListener("touchmove", e => {
-      if (!v.panorama && pointers.size && e.cancelable) e.preventDefault();
+      if (e.cancelable && (pointers.size || v.panorama)) e.preventDefault();
     }, { passive: false, signal });
     function pinchGeometry(a, b) {
       return {
