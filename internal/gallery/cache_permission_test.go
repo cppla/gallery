@@ -56,6 +56,16 @@ func revokeSourceRead(t *testing.T, name string) {
 	}
 }
 
+func restoreSourceRead(t *testing.T, name string) {
+	t.Helper()
+	// Linux can give both chmod calls the same ctime as file creation.
+	// Cross a clock tick before expecting a new source version.
+	time.Sleep(20 * time.Millisecond)
+	if err := os.Chmod(name, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type permissionCacheSnapshot struct {
 	name string
 	info os.FileInfo
@@ -157,9 +167,7 @@ func TestCachedThumbnailRequiresCurrentSourceReadPermission(t *testing.T) {
 		t.Fatalf("revoked source generated another preview: HTTP %d", w.Code)
 	}
 	cache.unchanged(t)
-	if err := os.Chmod(name, 0600); err != nil {
-		t.Fatal(err)
-	}
+	restoreSourceRead(t, name)
 	if w := cachedPermissionRequest(s, http.MethodGet, target, map[string]string{"If-None-Match": etag}); w.Code != http.StatusOK || w.Header().Get("ETag") == etag {
 		t.Fatalf("restored permissions must refresh the source version: HTTP %d", w.Code)
 	}
@@ -197,9 +205,7 @@ func TestCachedMetadataRequiresCurrentSourceReadPermission(t *testing.T) {
 		t.Fatalf("revoked source produced fresh image metadata: %v", metadata)
 	}
 	cache.unchanged(t)
-	if err := os.Chmod(name, 0600); err != nil {
-		t.Fatal(err)
-	}
+	restoreSourceRead(t, name)
 	restored := cachedPermissionMetadata(t, s, "private.jpg")
 	initialVersion, _ := warm["image_version"].(string)
 	restoredVersion, _ := restored["image_version"].(string)

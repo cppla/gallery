@@ -373,11 +373,16 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     await page.locator("#dialog-cancel").tap();
     assert.equal(await fs.readFile(existing, "utf8"), "original photo");
     await chooseExtractionFolder();
-    const [extraction] = await Promise.all([
+    const [extraction, refreshed] = await Promise.all([
       page.waitForResponse("**/api/unzip"),
+      page.waitForResponse(r => r.url().endsWith("/api/files_stream") && r.request().postDataJSON().dir === album),
       page.getByRole("button", { name: "解压到这里", exact: true }).tap(),
     ]);
     assert.ok(extraction.ok());
+    assert.equal(refreshed.status(), 200);
+    // Let the post-extraction refresh finish before changing the destination again.
+    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.ok(await page.locator("#directory-error").isHidden());
     assert.deepEqual(await fs.readFile(existing), await fs.readFile(path.join(source, savedPhoto)));
     await fs.unlink(existing);
     record("choosing a ZIP destination preserves an existing file until the user explicitly confirms replacement");
@@ -390,7 +395,10 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
       assert.equal(response.status(), 200);
       await route.abort("failed");
     }, { times: 1 });
-    await page.locator("#dialog-submit").tap();
+    await Promise.all([
+      page.waitForEvent("requestfailed", request => request.url().endsWith("/api/move")),
+      page.locator("#dialog-submit").tap(),
+    ]);
     await page.getByText("无法确认操作结果，请核对文件后再重试。", { exact: true }).waitFor();
     assert.equal(await card(savedPhoto).count(), 0);
     assert.ok(await page.locator("#selection-toolbar").isHidden());
