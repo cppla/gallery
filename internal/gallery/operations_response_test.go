@@ -24,8 +24,7 @@ func TestSlowDownloadablesResponseDoesNotBlockMutation(t *testing.T) {
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	// Unique rows keep this response larger than the TCP send buffer even
-	// after duplicate selections have been eliminated.
+	// Unique rows keep the response large after duplicate selections are eliminated.
 	for i := 0; i < 5000; i++ {
 		name := fmt.Sprintf("%05d-%s.txt", i, strings.Repeat("a", 180))
 		if err := os.WriteFile(filepath.Join(dir, name), nil, 0644); err != nil {
@@ -33,20 +32,34 @@ func TestSlowDownloadablesResponseDoesNotBlockMutation(t *testing.T) {
 		}
 	}
 	finished := make(chan struct{})
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/get_downloadables" {
 			defer close(finished)
 		}
 		f.app.ServeHTTP(w, r)
 	}))
+	// A loopback connection can buffer the entire response on hosts with
+	// large TCP send windows. Bound the test socket before the first write.
+	ts.Config.ConnState = func(conn net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			if err := conn.(*net.TCPConn).SetWriteBuffer(32 << 10); err != nil {
+				t.Errorf("set test send buffer: %v", err)
+			}
+		}
+	}
+	ts.Start()
 	defer ts.Close()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(ts.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.(*net.TCPConn).SetReadBuffer(1024)
-	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := conn.(*net.TCPConn).SetReadBuffer(1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(20 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
 	payload, _ := json.Marshal(map[string]any{"items": operationItems("folder", true)})
 	req, _ := http.NewRequest("POST", ts.URL+"/api/get_downloadables", bytes.NewReader(payload))
 	req.SetBasicAuth("limited", "test-limited-password")
