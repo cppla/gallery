@@ -38,11 +38,45 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     assert.deepEqual(await visible(), [first]);
     await search.fill("海边 雪山");
     await page.getByRole("heading", { name: "没有找到匹配的文件" }).waitFor();
+    await page.locator("#more-button").tap();
+    assert.equal(await page.getByRole("menuitem", { name: "选择全部" }).count(), 0);
+    await page.keyboard.press("Escape");
+    await photosOnly.tap();
+    assert.ok(await page.locator("#show-other-matches").isHidden(), "no other files match these terms");
+    await photosOnly.tap();
     await search.fill("  　");
     assert.deepEqual(await visible(), ["笔记", first, note, second, last]);
     assert.equal(await page.locator("#footer-count").innerText(), "共 5 项");
     await search.fill("");
     record("album search matches every term in any order across full-width and composed spellings, and ignores surrounding whitespace");
+
+    await checkbox(first).check();
+    await checkbox("笔记").dblclick();
+    assert.equal(await page.locator("#folder-name").innerText(), dir);
+    await selection(1, 0);
+    await checkbox(first).uncheck();
+    await card(last).click({ modifiers: ["Shift"] });
+    await selection(1, 0);
+    await page.locator("#clear-selection").tap();
+    await search.fill(note);
+    await photosOnly.tap();
+    await page.getByRole("button", { name: "显示匹配的其他项目" }).tap();
+    assert.equal(await search.inputValue(), note);
+    assert.deepEqual(await visible(), [note]);
+    await search.fill("");
+    record("a cleared range anchor stays cleared and a filtered-out document can be revealed without retyping");
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    const folder = card("笔记");
+    await folder.scrollIntoViewIfNeeded();
+    assert.ok(await folder.evaluate(node => [...node.querySelectorAll(".file-check, .file-menu-button")]
+      .every(control => Number(getComputedStyle(control).opacity) > 0)));
+    const bounds = await folder.boundingBox();
+    await page.touchscreen.tap(bounds.x + 38, bounds.y + 38);
+    assert.ok(await checkbox("笔记").isChecked());
+    await checkbox("笔记").uncheck();
+    await page.setViewportSize({ width: 320, height: 760 });
+    record("landscape touch screens expose the grid controls and a tap beside the checkbox selects without opening");
 
     const rangeAction = page.getByRole("menuitem", { name: "连续选择到这里", exact: true });
     const openActions = name => card(name).getByRole("button", { name: "操作 " + name, exact: true }).tap();
@@ -385,8 +419,9 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
       activeRefresh = page.waitForResponse(r => r.url().endsWith("/api/files_stream") &&
         r.request().postDataJSON().dir === [dir, original, day].join("/"));
     }), 200);
-    await (await activeRefresh).finished();
+    assert.equal((await activeRefresh).status(), 200);
     await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.ok(await page.locator("#directory-error").isHidden());
     assert.equal(await checkbox(first).isChecked(), false, "a reused album that is already open must drop the departed album's picks");
     const checked = {};
     for (const folder of [archived, archived + "/" + day, archived + "/" + unpicked, neighbor, original, original + "/" + day]) {

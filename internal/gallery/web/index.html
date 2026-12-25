@@ -92,7 +92,6 @@
         </button>
         <section class="folder-heading">
           <div>
-            <p class="eyebrow" id="folder-kicker">文件空间</p>
             <h1 id="folder-name">全部文件</h1>
             <p id="folder-summary">正在加载…</p>
           </div>
@@ -197,6 +196,7 @@
           <span data-icon="folder"></span>
           <h2>这里还没有文件</h2>
           <p>将文件拖放到这里，或点击上传。</p>
+          <button type="button" id="show-other-matches" class="button" hidden>显示匹配的其他项目</button>
         </div>
         <section id="subalbum-results" aria-labelledby="subalbum-heading" hidden>
           <div class="subalbum-summary">
@@ -212,7 +212,6 @@
         <section id="trash-view" aria-labelledby="trash-title" hidden>
           <header class="folder-heading">
             <div>
-              <p class="eyebrow">文件空间</p>
               <h1 id="trash-title" tabindex="-1">回收站</h1>
               <p id="trash-summary" role="status"></p>
             </div>
@@ -351,7 +350,7 @@
       <div class="viewer-bottom"><span id="viewer-status"></span></div>
       <div id="viewer-notices" class="toast-region" role="status" aria-atomic="true"></div>
     </dialog>
-    <dialog id="form-dialog" class="form-dialog">
+    <dialog id="form-dialog" class="form-dialog" aria-labelledby="dialog-title">
       <form id="dialog-form">
         <header>
           <h2 id="dialog-title"></h2>

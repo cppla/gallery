@@ -439,6 +439,8 @@
     添加用户: "Add user",
     删除用户: "Delete user",
     重命名用户: "Rename user",
+    重命名用户并保存当前修改: "Rename user and save pending changes",
+    重命名并保存: "Rename and save",
     用户名: "Username",
     密码: "Password",
     "用户目录（留空使用默认目录）": "User folder (blank uses default)",
@@ -474,6 +476,14 @@
     清除已取消: "Clear cancelled",
     清除已完成和已取消: "Clear completed and cancelled",
     重试上传: "Retry upload",
+    重试取消: "Retry cancellation",
+    "解压会替换目标文件夹内的同名文件。": "Extracting replaces files with the same name in the destination.",
+    "删除 {n} 项": "Delete items ({n})",
+    "以下文件将移入回收站，到期后自动永久删除。请核对清单。": "These items will move to the recycle bin and be permanently deleted when they expire. Check the list before continuing.",
+    "以下文件或文件夹将从存储中永久删除。请核对清单。": "These files and folders will be permanently deleted. Check the list before continuing.",
+    "名称不能以点开头": "A name cannot start with a period.",
+    "有 {n} 项上传失败": "Failed uploads ({n})",
+    "显示匹配的其他项目": "Show other matches",
     暂停: "Pause",
     取消选择: "Clear selection",
     文件已保存: "File saved",
@@ -966,7 +976,6 @@
     }
     if (!here.parentNode) nav.append(here);
     $("folder-name").textContent = basename(S.dir);
-    $("folder-kicker").textContent = S.dir ? "文件夹" : "文件空间";
     document.title = basename(S.dir) + " · Gallery";
   }
   let directorySessionError, retryDirectoryOnReconnect = false;
@@ -1586,8 +1595,11 @@
       // The photo has its own album context, but Back should return directly to
       // the search. A single preview entry also survives a reload on the photo.
       history.replaceState({ ...history.state, view: currentDirectoryView() }, "");
-      history.pushState({ dir, preview: file.path, fromSearch: true }, "",
-        file.photo ? sharedURL("photo", file.path) : albumURL(dir));
+      const view = { search: S.search, photosOnly: S.photosOnly };
+      history.pushState(
+        { dir, preview: file.path, fromSearch: true, view }, "",
+        file.photo ? sharedURL("photo", file.path) : albumURL(dir),
+      );
       S.directoryCache.delete(dir);
       try {
         await navigate(dir, false);
@@ -1687,13 +1699,16 @@
   function sortedFiles() {
     const query = searchableName(S.search).trim();
     const terms = query ? query.split(/\s+/) : [];
-    const files = S.files.filter(f => {
-      if (S.photosOnly && kind(f) !== "image") return false;
+    const matches = f => {
       if (!terms.length) return true;
       const name = searchableName(f.basename);
       return terms.every(term => name.includes(term));
-    });
-    return files.sort((a, b) => compareFiles(a, b, S.sort, S.desc));
+    };
+    const files = S.files.filter(f => (!S.photosOnly || kind(f) === "image") && matches(f));
+    const hasOtherMatches = !S.loading && S.photosOnly && terms.length > 0 &&
+      !files.length && S.files.some(matches);
+    files.sort((a, b) => compareFiles(a, b, S.sort, S.desc));
+    return { files, hasOtherMatches };
   }
   const thumbnailJobs = new Map();
   const thumbnailRetentionBudget = 32 * 1024 * 1024;
@@ -2154,7 +2169,8 @@
   }
   function render() {
     if (S.trash) return;
-    S.visible = sortedFiles();
+    const { files, hasOtherMatches } = sortedFiles();
+    S.visible = files;
     updateSubalbumLinks();
     S.streamRendered = S.files.length;
     const container = $("files");
@@ -2175,11 +2191,13 @@
     else { S.virtual = null; container.style.removeProperty("height"); }
     const hasSearch = !!S.search.trim();
     $("empty-state").hidden = !!S.loadError || S.visible.length !== 0 || (hasSearch && S.searchSubalbums);
+    $("show-other-matches").hidden = !hasOtherMatches;
     $("empty-state").querySelector("h2").textContent = S.loading ? "正在读取目录…" :
       S.photosOnly ? (hasSearch ? "没有找到匹配的照片" : "此文件夹里没有照片") :
       hasSearch ? "没有找到匹配的文件" : "这里还没有文件";
     $("empty-state").querySelector("p").textContent = S.loading ? "文件会分批显示，读取完成后可选择全部。" :
-      hasSearch ? "试试其他关键词。" : S.photosOnly && S.files.length ? "关闭“只看照片”可查看其他内容。" :
+      hasOtherMatches ? "" : hasSearch ? "试试其他关键词。" :
+      S.photosOnly && S.files.length ? "关闭“只看照片”可查看其他内容。" :
         can("upload") ? "将文件拖放到这里，或点击上传。" : "此文件夹为空。";
     $("photos-only").setAttribute("aria-pressed", String(S.photosOnly));
     directoryProgress();
@@ -2269,7 +2287,7 @@
       el(
         "span",
         "",
-        f.is_dir ? countLabel("{n} 项", f.files_count ?? "—") : bytes(f.filesize),
+        f.is_dir ? (f.files_count == null ? "" : countLabel("{n} 项", f.files_count)) : bytes(f.filesize),
       ),
       el("span", "", date(f.mtime)),
     );
@@ -2300,6 +2318,7 @@
       run(() => openFile(f));
     });
     card.addEventListener("dblclick", (e) => {
+      if (e.target.closest(".file-check, .file-menu-button")) return;
       if (!isPhoto && S.selected.size) {
         e.preventDefault();
         run(() => openFile(f));
@@ -2333,7 +2352,7 @@
   }
   function toggleSelection(f, range = false) {
     const index = range ? S.visible.findIndex((file) => file.path === f.path) : -1;
-    const anchor = range ? S.visible.findIndex((file) => file.path === S.anchor) : -1;
+    const anchor = range && S.selected.has(S.anchor) ? S.visible.findIndex((file) => file.path === S.anchor) : -1;
     if (range && anchor >= 0 && index >= 0) {
       const lo = Math.min(index, anchor),
         hi = Math.max(index, anchor);
@@ -2346,7 +2365,7 @@
       S.selected.has(f.path)
         ? S.selected.delete(f.path)
         : S.selected.add(f.path);
-      S.anchor = f.path;
+      S.anchor = S.selected.has(f.path) ? f.path : null;
     }
     savePicks();
     updateSelection();
@@ -2805,6 +2824,7 @@
       const key = "名称不能包含「{part}」";
       return (translation[key] || key).replace("{part}", () => match[0]);
     }
+    if (name.startsWith(".")) return localized("名称不能以点开头");
     if (name.endsWith(".")) return translation["名称不能以点结尾"] || "名称不能以点结尾";
     return "";
   }
@@ -2866,11 +2886,14 @@
   }
   async function createFile(isDir) {
     const dir = S.dir;
+    const initialName = isDir ? "新建文件夹" : "新建文件.txt";
     const name = await promptText(
       isDir ? "新建文件夹" : "新建文件",
-      "名称",
-      isDir ? "新建文件夹" : "新建文件.txt",
-      { submit: "创建", checkName: newFilenameError, albumScoped: true },
+      "名称", initialName,
+      {
+        submit: "创建", checkName: newFilenameError, albumScoped: true,
+        selectEnd: isDir ? undefined : initialName.lastIndexOf("."),
+      },
     );
     if (name) {
       const result = await operate(
@@ -2887,10 +2910,10 @@
   async function deleteFiles(fs) {
     if (C.trash_enabled && !C.is_logged_in) { toast("请先登录再使用回收站删除文件", true); return; }
     const ok = await confirmItems(
-      "删除 " + fs.length + " 项",
+      countLabel("删除 {n} 项", fs.length),
       fs,
       C.trash_enabled ? "以下文件将移入回收站，到期后自动永久删除。请核对清单。" : "以下文件或文件夹将从存储中永久删除。请核对清单。",
-      "删除",
+      C.trash_enabled ? "删除" : "永久删除",
       true,
       { albumScoped: true },
     );
@@ -2928,6 +2951,12 @@
         input.autocomplete = "off";
         input.placeholder = canCreate ? "搜索文件夹或输入新相册名称" : "搜索文件夹名称或输入完整路径";
         label.append(input);
+        if (action === "unzip") {
+          const warning = el("p", "lifecycle-note", "解压会替换目标文件夹内的同名文件。");
+          warning.id = "extract-warning";
+          input.setAttribute("aria-describedby", warning.id);
+          box.append(warning);
+        }
         box.append(label, list);
         let destination = null;
         let newAlbum = null;
@@ -2957,8 +2986,10 @@
             // A bare name can refer to both a top-level album and a nested one.
             const ambiguous = matches.some(path => path !== query && basename(path).toLowerCase() === needle);
             if (eligible(query) && !ambiguous) destination = query;
-          } else if (query && matches.length === 1) destination = matches[0];
-          $("dialog-submit").disabled = destination === null;
+          } else if (query && matches.length === 1 && basename(matches[0]) === query) {
+            // A partial search result must never become an implicit destination.
+            destination = matches[0];
+          }
           if (canCreate) {
             // A name creates a child here. A path names the parent from the account root.
             const written = input.value.trim();
@@ -2972,10 +3003,13 @@
             newPathLabel.textContent = newAlbum ? "/" + path : "";
             // The same field can also search for existing albums with names we cannot create.
             const error = newAlbum ? (dir === S.dir ? newFilenameError(name) : filenameError(name)) : "";
+            // A bare name can mean either an existing album elsewhere or a new one here.
+            if (newAlbum && !error && slash < 0) destination = null;
             create.disabled = !!error;
             createError.textContent = error;
             createError.hidden = !error;
           }
+          $("dialog-submit").disabled = destination === null;
           list.replaceChildren();
           list.scrollTop = 0;
           if (!matches.length) {
@@ -2986,7 +3020,12 @@
           function appendPage() {
             const chunk = matches.slice(offset, offset + 80);
             for (const path of chunk) {
-              const b = btn("", path ? "folder" : "home", () => closeForm({ dir: path }), "");
+              const b = btn("", path ? "folder" : "home", () => {
+                if (action !== "unzip") return closeForm({ dir: path });
+                input.value = "/" + path;
+                renderMatches();
+                $("dialog-submit").focus();
+              }, "");
               b.append(el("span", path ? "directory-path" : "", path || "根目录 /"));
               list.append(b);
             }
@@ -3013,7 +3052,7 @@
         renderMatches();
         return () => destination === null ? null : { dir: destination };
       },
-      { submit, albumScoped: true },
+      { submit, danger: action === "unzip", albumScoped: true },
     );
   }
   async function transfer(action, fs) {
@@ -3212,6 +3251,7 @@
     if (!$("viewer").open) {
       $("viewer-info").hidden = true;
       $("viewer").showModal();
+      if (kind(f) === "image") $("viewer").focus({ preventScroll: true });
     }
     await renderViewer(f, edit);
   }
@@ -3687,7 +3727,7 @@
         $("viewer-status").textContent = editorDirtyStatus(v);
       });
       editor.addEventListener("keydown", (e) => {
-        if (e.key === "Tab" && !editor.readOnly) {
+        if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !editor.readOnly) {
           e.preventDefault();
           const a = editor.selectionStart,
             b = editor.selectionEnd;
@@ -4380,6 +4420,11 @@
     q.row.append(top, progress);
     return q.row;
   }
+  function showUploadQueue() {
+    closeMobileSidebar();
+    $("upload-panel").hidden = false;
+    $("upload-close").focus({ preventScroll: true });
+  }
   function updateUploadSummary() {
     const total = S.uploadQueue.length, failed = failedUploads.size;
     const finished = completedUploads + cancelledUploads + failed === total;
@@ -4387,6 +4432,13 @@
     if (finished) {
       S.uploadPaused = false;
       $("upload-pause").textContent = "暂停";
+      if (failed && $("upload-panel").hidden) {
+        const link = !$("viewer").open && btn("查看上传队列", null, () => {
+          link.closest(".toast")?.remove();
+          showUploadQueue();
+        }, "toast-link");
+        toast(countLabel("有 {n} 项上传失败", failed), true, link);
+      }
       if (failed || cancelledUploads) {
         const outcomes = ["已上传 " + completedUploads];
         if (failed) outcomes.push("失败 " + failed);
@@ -4437,8 +4489,10 @@
       q.retryButton = null;
     }
     if (status === "failed") {
+      q.retryCancel = q.status === "cancelling";
       failedUploads.add(q);
-      q.retryButton = btn("重试上传", null, () => {
+      q.retryButton = btn(q.retryCancel ? "重试取消" : "重试上传", null, () => {
+        if (q.retryCancel) return cancelUpload(q);
         retryUpload(q);
         return processUploads();
       }, "text-button");
@@ -4456,7 +4510,7 @@
     }
     q.row.classList.toggle("failed", status === "failed");
     const canCancel = !q.saving && (status === "waiting" || status === "uploading");
-    q.cancelButton.hidden = !(canCancel || (status === "failed" && q.resumeID));
+    q.cancelButton.hidden = !(canCancel || (status === "failed" && q.resumeID && !q.retryCancel));
     q.statusText.textContent = {
       waiting: "等待中", uploading: Math.round(q.progress) + "%",
       done: "已完成", failed: "失败", cancelling: "正在取消", cancelled: "已取消",
@@ -4827,7 +4881,7 @@
     const dir = uploadPathKey(S.dir);
     const affectsView = !dir || paths.some((path) => path.startsWith(dir + "/"));
     await Promise.all([loadTree(), affectsView && reloadCurrentDirectory()]);
-    toast("上传队列已更新");
+    if ($("upload-panel").hidden && !failedUploads.size) toast("上传队列已更新");
   }
   function nextWaitingUpload(active) {
     // Entries skipped for a busy target precede the cursor. Only compare the
@@ -4983,7 +5037,7 @@
       S.settingsUser === "default",
     );
     $("settings-title").textContent =
-      S.settingsUser === "default" ? "全局设置" : S.settingsUser;
+      S.settingsUser === "default" ? localized("全局设置") : S.settingsUser;
     $("settings-rename-user").hidden = S.settingsUser === "default";
     $("settings-delete-user").hidden = S.settingsUser === "default";
     $("settings-editor").value = JSON.stringify(
@@ -5002,7 +5056,7 @@
     );
   }
   async function selectSettings(name) {
-    if (S.settingsSaving) return;
+    if (S.settingsSaving || name === S.settingsUser) return;
     if (
       settingsDirty() &&
       !(await confirmItems(
@@ -5126,8 +5180,11 @@
   }
   async function renameUser() {
     if (S.settingsSaving) return;
-    const old = S.settingsUser,
-      name = await promptText("重命名用户", "用户名", old);
+    const old = S.settingsUser, dirty = settingsDirty();
+    const name = await promptText(
+      dirty ? "重命名用户并保存当前修改" : "重命名用户",
+      "用户名", old, { submit: dirty ? "重命名并保存" : "确定" },
+    );
     if (!name || name === old) return;
     const parsed = parseSettings();
     if (!await writeSettings({
@@ -6254,11 +6311,16 @@
       $("search").scrollIntoView({ block: "center" });
       $("search").focus({ preventScroll: true });
     };
-    $("photos-only").onclick = () => {
-      S.photosOnly = !S.photosOnly;
+    function setPhotosOnly(enabled) {
+      S.photosOnly = enabled;
       scheduleSubalbumSearch();
       history.replaceState({ ...history.state, view: currentDirectoryView() }, "");
       render();
+    }
+    $("photos-only").onclick = () => setPhotosOnly(!S.photosOnly);
+    $("show-other-matches").onclick = () => {
+      setPhotosOnly(false);
+      $("photos-only").focus({ preventScroll: true });
     };
     $("sort").onchange = (e) => setSort(e.target.value, S.desc);
     $("sort-direction").onclick = () => setSort(S.sort, !S.desc);
@@ -6299,7 +6361,7 @@
     $("more-button").onclick = () =>
       menu(
         [
-          {
+          S.visible.length > 0 && {
             label: S.searchSubalbums && S.search.trim() ? "全选当前相册的匹配项" : "选择全部",
             icon: "select",
             fn: selectVisibleFiles,
@@ -6328,7 +6390,7 @@
           can("upload") && (S.uploadQueue.length || !$("resume-hint").hidden) && {
             label: "查看上传队列",
             icon: "list",
-            fn: () => { $("upload-panel").hidden = false; },
+            fn: showUploadQueue,
           },
           can("tests") && {
             label: "运行诊断",
@@ -6388,7 +6450,16 @@
       $("upload-panel").hidden = true;
     };
     $("upload-retry").onclick = () => {
-      for (const q of failedUploads) retryUpload(q);
+      // Only a retry of an upload may resume the queue.
+      let resume = false;
+      for (const q of [...failedUploads]) {
+        if (q.retryCancel) run(() => cancelUpload(q));
+        else {
+          retryUpload(q);
+          resume = true;
+        }
+      }
+      if (!resume) return;
       S.uploadPaused = false;
       $("upload-pause").textContent = "暂停";
       run(processUploads);
@@ -6537,12 +6608,13 @@
         run(() => renameFile(selectedFiles()[0]));
       }
     });
+    const canDropFiles = () => !S.trash && can("upload") && !document.querySelector("dialog[open]");
     let dragDepth = 0;
     document.addEventListener("dragenter", (e) => {
       if ([...e.dataTransfer.types].includes("Files")) {
         e.preventDefault();
         dragDepth++;
-        if (!S.trash && can("upload")) $("drop-overlay").hidden = false;
+        if (canDropFiles()) $("drop-overlay").hidden = false;
       }
     });
     document.addEventListener("dragover", (e) => {
@@ -6556,7 +6628,7 @@
       e.preventDefault();
       dragDepth = 0;
       $("drop-overlay").hidden = true;
-      if (!S.trash) run(() => dropFiles(e.dataTransfer));
+      if (canDropFiles()) run(() => dropFiles(e.dataTransfer));
     });
     window.addEventListener("beforeunload", (e) => {
       if (

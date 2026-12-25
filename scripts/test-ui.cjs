@@ -227,6 +227,15 @@ async function assertTheme(page, theme) {
     assert.ok(await scopedSearch.evaluate(input => input === document.activeElement));
     await scope.uncheck();
     record("English cache details, shortcuts, search scope and menu labels fit a narrow desktop");
+    await page.getByRole("article", { name: "说明.txt", exact: true }).getByRole("checkbox").check();
+    await page.keyboard.press("Delete");
+    const deleteDialog = page.getByRole("dialog", { name: "Delete items (1)" });
+    await deleteDialog.waitFor();
+    assert.match(await deleteDialog.innerText(), /move to the recycle bin/);
+    assert.match(await deleteDialog.innerText(), /说明\.txt/);
+    await deleteDialog.getByRole("button", { name: "Cancel" }).click();
+    await page.locator("#clear-selection").click();
+    record("the English delete dialog explains recovery and preserves the original filename");
     await page.setViewportSize({ width: 320, height: 720 });
     for (const name of ["说明.txt", "海边.png"]) {
       await page.getByRole("article", { name, exact: true }).getByRole("checkbox").check();
@@ -277,6 +286,8 @@ async function assertTheme(page, theme) {
       assert.equal((await session.json()).authenticated, false);
     }
     await card("说明.txt").waitFor();
+    assert.equal(await page.locator("#folder-view").getByText("文件空间", { exact: true }).count(), 0);
+    assert.doesNotMatch(await card("旅行照片").locator(".file-subtitle").innerText(), /— 项/);
     record("browser login and initial listing");
     const moreActions = page.locator("#more-button"), menuItems = page.getByRole("menuitem");
     await moreActions.click();
@@ -346,9 +357,14 @@ async function assertTheme(page, theme) {
     }, { times: 1 });
     const requested = page.waitForRequest(metadataURL);
     try {
-      await card("01.png").click();
+      await card("01.png").press("Enter");
       await requested;
       await page.waitForFunction(() => document.querySelector("#viewer-stage img")?.naturalWidth === 800);
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "暂停幻灯片", exact: true }).waitFor();
+      await page.keyboard.press("Space");
+      await page.getByRole("button", { name: "播放幻灯片", exact: true }).waitFor();
+      record("Space starts and pauses slides immediately after opening a photo from the keyboard");
       const pickPhoto = page.getByRole("button", { name: "选择照片", pressed: false, exact: true });
       await pickPhoto.press("Space");
       await page.getByRole("button", { name: "取消选择照片", pressed: true, exact: true }).waitFor();
@@ -547,7 +563,8 @@ async function assertTheme(page, theme) {
     await page
       .getByRole("menuitem", { name: "新建文本文件", exact: true })
       .click();
-    await page.locator("#dialog-content input").fill("新建说明.txt");
+    await page.keyboard.insertText("新建说明");
+    assert.equal(await page.locator("#dialog-content input").inputValue(), "新建说明.txt");
     await page.locator("#dialog-submit").click();
     await page.getByRole("textbox", { name: "文本内容" }).fill("Created in UI");
     await page.getByRole("button", { name: "保存文本" }).click();
@@ -671,6 +688,10 @@ async function assertTheme(page, theme) {
       await page.getByRole("menuitem", { name: action, exact: true }).click();
     }
     await fileMenu("上传记录.txt", "重命名");
+    await page.locator("#dialog-content input").press("Backspace");
+    await page.locator("#dialog-submit").click();
+    assert.equal(await page.locator("#dialog-content input").inputValue(), ".txt");
+    assert.match(await page.locator("#dialog-content input").evaluate(input => input.validationMessage), /点开头/);
     await page.locator("#dialog-content input").fill("已重命名.txt");
     await page.locator("#dialog-submit").click();
     await card("已重命名.txt").waitFor();
@@ -688,12 +709,17 @@ async function assertTheme(page, theme) {
     await fs.utimes(existingCopy, new Date(0), new Date(0));
     await fileMenu("已重命名.txt", "复制到…");
     await page.locator("#dialog-content input").fill("浏览器新目录");
-    const copiedRefresh = page.waitForResponse(
-      (r) => r.url().endsWith("/api/files_stream") && r.status() === 200,
-    );
-    await page.locator("#dialog-submit").click();
-    await (await copiedRefresh).finished();
-    await page.waitForFunction(() => document.querySelector("#files").getAttribute("aria-busy") !== "true");
+    async function submitAndWaitForListing() {
+      // Chromium can report an aborted request after the app has consumed
+      // a stream. Wait for the app to finish rendering a successful listing.
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith("/api/files_stream") && r.status() === 200),
+        page.locator("#dialog-submit").click(),
+      ]);
+      await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+      assert.ok(await page.locator("#directory-error").isHidden());
+    }
+    await submitAndWaitForListing();
     assert.equal(
       await fs.readFile(
         path.join(data, "浏览器新目录", "已重命名-2.txt"),
@@ -718,12 +744,7 @@ async function assertTheme(page, theme) {
     record("ZIP creation");
     await fileMenu("浏览器归档.zip", "解压到…");
     await page.locator("#dialog-content input").fill("旅行照片");
-    const extractedRefresh = page.waitForResponse(
-      (r) => r.url().endsWith("/api/files_stream") && r.status() === 200,
-    );
-    await page.locator("#dialog-submit").click();
-    await (await extractedRefresh).finished();
-    await page.waitForFunction(() => document.querySelector("#files").getAttribute("aria-busy") !== "true");
+    await submitAndWaitForListing();
     assert.equal(
       await fs.readFile(path.join(data, "旅行照片", "已重命名.txt"), "utf8"),
       "upload fixture",
@@ -756,6 +777,10 @@ async function assertTheme(page, theme) {
     releaseSettingsLoad(); await page.locator("#settings-editor").waitFor();
     const settingsDraft = JSON.stringify({...settings, slideshow_interval:8}, null, 2);
     await page.locator("#settings-editor").fill(settingsDraft);
+    await page.locator("#settings-global").click();
+    assert.equal(await page.locator("#form-dialog").isVisible(), false);
+    assert.equal(await page.locator("#settings-editor").inputValue(), settingsDraft);
+    record("clicking the active settings tab keeps its draft without prompting");
     await page.locator("#settings-button").evaluate(button => button.click());
     await page.waitForTimeout(50);
     assert.equal(settingsLoads, 1, "already open settings must not reload over a draft");
@@ -825,6 +850,17 @@ async function assertTheme(page, theme) {
     record("successful settings save locks later edits through reload and persists the submitted snapshot");
     await page.locator("#settings-button").click();
     await page.locator("#settings-editor").waitFor();
+    await page.locator("#settings-users").getByText("share-family", { exact: true }).click();
+    const initialUser = await page.locator("#settings-editor").inputValue();
+    const userDraft = JSON.stringify({ ...JSON.parse(initialUser), slideshow_interval: 9 }, null, 2);
+    await page.locator("#settings-editor").fill(userDraft);
+    await page.locator("#settings-rename-user").click();
+    assert.equal(await page.locator("#dialog-submit").innerText(), "重命名并保存");
+    await page.locator("#dialog-cancel").click();
+    assert.equal(await page.locator("#settings-editor").inputValue(), userDraft);
+    await page.locator("#settings-editor").fill(initialUser);
+    await page.locator("#settings-global").click();
+    record("renaming a user with pending edits explains the save and Cancel keeps the draft");
     const beforeAddingUser = await page.locator("#settings-editor").inputValue();
     const pendingSettings = JSON.stringify({...JSON.parse(beforeAddingUser), slideshow_interval:9}, null, 2);
     await page.locator("#settings-editor").fill(pendingSettings);

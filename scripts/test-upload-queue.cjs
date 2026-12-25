@@ -434,6 +434,11 @@ async function checkFolderDropDestination(browser, service) {
       await page.waitForFunction(dir => document.getElementById("folder-name").textContent === dir, dir);
     };
     await open(original);
+    await page.locator("#empty-state").waitFor();
+    await page.locator("#more-button").click();
+    assert.equal(await page.getByRole("menuitem", { name: "选择全部", exact: true }).count(), 0);
+    await page.keyboard.press("Escape");
+    record("empty albums omit the select-all menu action");
     await page.evaluate(() => {
       // Hold the native directory read so navigation happens between drop and enqueue.
       document.addEventListener("drop", e => {
@@ -501,6 +506,21 @@ async function checkFolderDropDestination(browser, service) {
       return image?.alt === name && image.naturalWidth > 0;
     }, name);
     assert.equal(new URL(page.url()).searchParams.get("photo"), [original, folder, name].join("/"));
+    const previewSession = await page.context().newCDPSession(page);
+    const dropped = { x: 650, y: 300, data: { items: [], files: [path.join(source, name)], dragOperationsMask: 1 } };
+    await page.evaluate(() => {
+      document.addEventListener("drop", () => { window.previewDrop = true; }, { once: true });
+    });
+    await previewSession.send("Input.dispatchDragEvent", { type: "dragEnter", ...dropped });
+    assert.ok(await page.locator("#drop-overlay").isHidden());
+    for (const type of ["dragOver", "drop"])
+      await previewSession.send("Input.dispatchDragEvent", { type, ...dropped });
+    await previewSession.detach();
+    await page.waitForFunction(() => window.previewDrop);
+    assert.ok(await page.locator("#viewer").isVisible());
+    assert.equal(gate.requests.length, 1);
+    assert.equal(await page.locator(".upload-row").count(), 1);
+    record("a file dropped on an open photo neither opens the upload overlay nor starts a background upload");
     record("a folder upload receipt opens the exact nested photo from a different album");
     record("a missing cross-album upload preserves the current album and queue so its receipt can be retried");
   });
@@ -822,12 +842,20 @@ async function checkResumableCancellation(browser, service) {
     const staging = path.join(service.data, ".gallery-uploads", id);
     await upload.getByText("失败", { exact: true }).waitFor();
     assert.ok((await fs.stat(path.join(staging, "data"))).size > 0);
-    await page.route("**/api/upload_cancel", route => route.fulfill({ status: 409, json: { error: "Upload still busy" } }), { times: 1 });
+    await page.route("**/api/upload_cancel", route => route.fulfill({ status: 409, json: { error: "Upload still busy" } }), { times: 2 });
     await cancel.tap();
     await upload.getByText(/取消未完成/).waitFor();
-    assert.ok(await upload.getByRole("button", { name: "重试上传" }).isVisible());
-    await cancel.tap();
+    assert.equal(await upload.getByRole("button", { name: "重试上传" }).isVisible(), false);
+    const retried = [];
+    page.on("request", request => {
+      const action = new URL(request.url()).pathname;
+      if (action.startsWith("/api/upload_")) retried.push(action);
+    });
+    await upload.getByRole("button", { name: "重试取消" }).tap();
+    await upload.getByText(/取消未完成/).waitFor();
+    await page.locator("#upload-retry").tap();
     await upload.getByText("已取消", { exact: true }).waitFor();
+    assert.deepEqual(retried, ["/api/upload_cancel", "/api/upload_cancel"]);
     await assert.rejects(fs.stat(staging), { code: "ENOENT" });
     await verifyAbsent(service, file.name);
     assert.equal(await page.locator("#resume-hint").isVisible(), false);
@@ -959,6 +987,36 @@ async function checkRejectedReservation(browser, service) {
   });
 }
 
+async function checkMobileQueueFeedback(browser, service) {
+  await browserSession(browser, service, async (page, gate) => {
+    const name = "hidden-error.txt";
+    await page.locator("#file-input").setInputFiles(fixture(name));
+    await gate.count(1);
+    await page.locator("#sidebar-toggle").tap();
+    await page.locator("#sidebar-overlay").waitFor();
+    assert.ok(await page.locator("#upload-panel").isHidden());
+    await page.locator("#language-select").tap({ trial: true });
+    await page.locator("#session-link").tap({ trial: true });
+    await page.locator("#sidebar-overlay").tap({ position: { x: 310, y: 90 } });
+    await page.locator("#upload-panel").waitFor();
+    assert.equal(gate.named(name).state, "held");
+    record("the 320px sidebar remains usable over an upload and restores the queue without cancelling");
+
+    await page.locator("#upload-close").tap();
+    await gate.fail(gate.named(name));
+    const warning = page.locator("#toast-region .toast").filter({ hasText: "有 1 项上传失败" });
+    await warning.getByRole("button", { name: "查看上传队列" }).tap();
+    assert.ok(await page.locator("#upload-panel").isVisible());
+    assert.ok(await warning.isHidden());
+    await row(page, name).getByRole("button", { name: "重试上传" }).tap();
+    await gate.count(2);
+    await gate.release(gate.requests[1]);
+    await terminal(page, 1);
+    assert.deepEqual(await statuses(page), ["已完成"]);
+    record("a failed upload with the queue closed offers a direct way to reopen the queue and retry");
+  }, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+}
+
 async function checkMobileControls(browser, service) {
   await browserSession(browser, service, async (page, gate) => {
     const names = Array.from({ length: 5 }, (_, i) => "周末出游和家人朋友们一起拍的照片-" + i + ".jpg");
@@ -1023,6 +1081,7 @@ async function checkMobileControls(browser, service) {
     await checkMobileSingleRetry(browser, service);
     await checkClearCompleted(browser, service);
     await checkSubalbumUploadSearch(browser, service);
+    await checkMobileQueueFeedback(browser, service);
     await checkMobileControls(browser, service);
     await checkMobileUploadedPhoto(browser, service);
     await checkRestrictedReceipts(browser, service);

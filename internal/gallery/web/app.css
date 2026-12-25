@@ -517,7 +517,7 @@ button svg {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 31px 0 27px;
+  padding: 22px 0 20px;
 }
 .folder-heading h1 {
   margin: 0;
@@ -833,6 +833,23 @@ button svg {
 .file-card:hover .file-menu-button,
 .file-menu-button:focus-visible {
   opacity: 1;
+}
+@media (pointer: coarse) {
+  .files .file-check,
+  .files .file-menu-button {
+    opacity: 1;
+  }
+  .searchbox kbd {
+    display: none;
+  }
+  /* List controls already have full-size touch targets. Extend the grid
+     controls behind their icons so the checkbox itself still receives taps. */
+  .files:not(.layout-list, .layout-image-list) :is(.file-check, .file-menu-button)::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -13px;
+  }
 }
 .file-preview {
   display: flex;
@@ -2067,6 +2084,9 @@ button.upload-row-name {
   .sidebar-open #sidebar {
     transform: none;
   }
+  .sidebar-open #upload-panel {
+    display: none;
+  }
   .sidebar-open #sidebar-overlay {
     display: block;
     touch-action: none;
@@ -2086,7 +2106,7 @@ button.upload-row-name {
     height: 44px;
   }
   .folder-heading {
-    padding: 24px 0 22px;
+    padding: 14px 0;
   }
   .folder-heading h1 {
     font-size: 23px;
@@ -2224,8 +2244,6 @@ button.upload-row-name {
     min-height: 44px;
   }
   .file-check {
-    opacity: 1;
-    background: var(--panel);
     opacity: 0.65;
   }
   .file-card.selected .file-check {

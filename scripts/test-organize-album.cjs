@@ -9,6 +9,7 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
   await fs.mkdir(path.join(source, "路线.v2"), { recursive: true });
   await fs.mkdir(path.join(source, "现场#留档"));
   await fs.mkdir(path.join(data, "精选"));
+  await fs.mkdir(path.join(data, "根目录旧相册"));
   await fs.mkdir(path.join(source, "精选"));
   await fs.writeFile(path.join(source, "草稿.txt"), "original");
   for (const name of ["IMG.05.JPG", "无后缀", "封面.png", "海边.png", "山景.png", "路线.v2/山景.png"])
@@ -90,6 +91,14 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     await field.press("Enter");
     assert.ok(await page.locator("#dialog-submit").isDisabled(), "a shared album name requires choosing a path");
     assert.ok(await page.locator("#form-dialog").isVisible());
+    await field.fill("根目录旧相册");
+    assert.ok(await page.getByRole("button", { name: /新建相册并复制到这里/ }).isVisible());
+    assert.ok(await page.locator("#dialog-submit").isDisabled(), "an exact root match still competes with creating a local album");
+    await field.press("Enter");
+    assert.ok(await page.locator("#form-dialog").isVisible());
+    await field.fill("/根目录旧相册");
+    assert.ok(await page.locator("#dialog-submit").isEnabled(), "an explicit path resolves the ambiguity");
+    record("a root album and a possible new local album with the same name require an explicit choice");
     await field.fill("/精选");
     let holdCopy;
     const heldCopy = new Promise(resolve => { holdCopy = resolve; });
@@ -242,9 +251,16 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
       assert.equal(await field.inputValue(), name);
       await page.locator("#form-dialog").getByText(problem, { exact: true }).waitFor();
     }
+    await field.fill("留档");
+    assert.ok(await create.isEnabled());
+    assert.ok(await page.locator("#dialog-submit").isDisabled(), "a partial match must not silently win over a new name");
+    await field.press("Enter");
+    assert.ok(await page.locator("#form-dialog").isVisible());
     await field.fill("现场#");
     assert.ok(await create.isDisabled());
     assert.ok(await choices.getByRole("button", { name: album + "/现场#留档", exact: true }).isEnabled());
+    assert.ok(await page.locator("#dialog-submit").isDisabled(), "an invalid new name must not select a partial match");
+    await field.fill("现场#留档");
     assert.ok(await page.locator("#dialog-submit").isEnabled(), "an existing folder can use special characters");
     await field.fill("五月踏青");
     assert.ok(await create.isEnabled());
@@ -345,6 +361,27 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     assert.deepEqual(await fs.readFile(path.join(source, "合影.ZIP")), archive);
     record("ZIP creation accepts uppercase extensions and lets a phone correct a name collision in place");
 
+    const existing = path.join(source, child, savedPhoto);
+    await fs.writeFile(existing, "original photo");
+    async function chooseExtractionFolder() {
+      await fileMenu("另一份.zip", "解压到…");
+      await choices.getByRole("button", { name: album + "/" + child, exact: true }).tap();
+      assert.equal(await field.inputValue(), "/" + album + "/" + child);
+      await page.getByText("解压会替换目标文件夹内的同名文件。", { exact: true }).waitFor();
+    }
+    await chooseExtractionFolder();
+    await page.locator("#dialog-cancel").tap();
+    assert.equal(await fs.readFile(existing, "utf8"), "original photo");
+    await chooseExtractionFolder();
+    const [extraction] = await Promise.all([
+      page.waitForResponse("**/api/unzip"),
+      page.getByRole("button", { name: "解压到这里", exact: true }).tap(),
+    ]);
+    assert.ok(extraction.ok());
+    assert.deepEqual(await fs.readFile(existing), await fs.readFile(path.join(source, savedPhoto)));
+    await fs.unlink(existing);
+    record("choosing a ZIP destination preserves an existing file until the user explicitly confirms replacement");
+
     await card(savedPhoto).getByRole("checkbox").check();
     await move.tap();
     await field.fill("/" + album + "/" + child);
@@ -372,6 +409,9 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     await guest.getByRole("menuitem", { name: "移动到…", exact: true }).click();
     await guest.getByLabel("目标文件夹", { exact: true }).fill("新名字");
     assert.equal(await guest.getByRole("button", { name: /新建相册并移入/ }).count(), 0);
+    await guest.getByLabel("目标文件夹", { exact: true }).fill("留档");
+    assert.equal(await guest.locator(".directory-picker button").count(), 1);
+    assert.ok(await guest.locator("#dialog-submit").isDisabled());
     record("a user who can move but cannot create folders only sees existing destination options");
   } finally {
     await Promise.all([mobile.close(), restricted.close()]);

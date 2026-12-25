@@ -11,6 +11,7 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
     await fs.copyFile(path.join(data, name), path.join(root, year, name));
   }
   await fs.writeFile(path.join(root, "2025", "海边笔记.txt"), "notes");
+  await fs.copyFile(path.join(data, name), path.join(root, "2025", "山顶.png"));
   const {cookies} = await context.storageState();
   const mobile = await browser.newContext({
     storageState: {cookies, origins: []}, viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true,
@@ -40,8 +41,12 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
       return img?.complete && img.naturalWidth && new URL(img.src).searchParams.get("file")?.endsWith("2025/海边.png");
     });
     assert.equal(new URL(page.url()).searchParams.get("photo"), origin + "/2025/" + name);
+    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.equal(await page.locator("#viewer-position").innerText(), "1 / 1", "exclude both a matching document and an unrelated photo");
     await page.reload();
     await page.locator("#viewer[open]").waitFor();
+    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.equal(await page.locator("#viewer-position").innerText(), "1 / 1", "keep the search and photo filter on reload");
     await page.locator("#viewer-close").tap();
     await rows.nth(1).waitFor();
     assert.equal(await page.locator("#folder-name").innerText(), origin);

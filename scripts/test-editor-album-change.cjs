@@ -115,14 +115,22 @@ async function testPartialMove({ context, base, data, record }) {
     await card(stayed).press("Enter");
     const editor = page.locator(".text-editor");
     await editor.fill("save after partial move");
+    await editor.selectText();
+    await editor.press("Shift+Tab");
+    assert.equal(await editor.inputValue(), "save after partial move");
+    assert.equal(await editor.evaluate(input => document.activeElement === input), false);
     const response = await move.fetch();
     const result = await response.json();
     assert.equal(result.success, 1);
     assert.equal(result.fail, 1);
     await fs.writeFile(sourcePath(moved), "replacement", { flag: "wx" });
-    const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/files_stream");
+    const refreshed = page.waitForResponse(r => new URL(r.url()).pathname === "/api/files_stream" &&
+      r.request().postDataJSON().dir === parent);
     await move.fulfill({ response });
-    await (await refreshed).finished();
+    assert.equal((await refreshed).status(), 200);
+    // A streamed listing can finish rendering before Chromium emits requestfinished.
+    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.ok(await page.locator("#directory-error").isHidden());
     const saved = page.waitForResponse(r => new URL(r.url()).pathname === "/api/text_edit");
     await editor.press("Control+s");
     assert.equal((await saved).status(), 200);
