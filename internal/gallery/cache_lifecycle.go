@@ -49,6 +49,7 @@ type mediaCacheStore struct {
 	maxBytes    int64
 	maxAge      time.Duration
 	entries     map[string]*mediaCacheEntry
+	videoScenes map[string]videoScene
 	used        int64
 	complete    bool
 	lastCleanup time.Time
@@ -195,14 +196,14 @@ func mediaCacheName(name string) bool {
 	if len(parts) != 2 {
 		return false
 	}
-	suffix := ".jpg"
-	if parts[0] == "metadata" {
-		suffix = ".json"
-	} else if parts[0] != "images" {
+	suffix := filepath.Ext(parts[1])
+	preview := parts[0] == "images" && (suffix == ".jpg" || suffix == ".mp4")
+	metadata := parts[0] == "metadata" && suffix == ".json"
+	if !preview && !metadata {
 		return false
 	}
 	base := strings.TrimSuffix(parts[1], suffix)
-	if base == parts[1] || len(base) != 64 {
+	if len(base) != 64 {
 		return false
 	}
 	for _, r := range base {
@@ -315,17 +316,25 @@ func (m *mediaCacheStore) makeRoomLocked(bytes int64, files int) bool {
 	if bytes < 0 || m.maxBytes < 0 || (m.maxBytes > 0 && bytes > m.maxBytes) || files < 0 || files > m.maxFiles {
 		return false
 	}
-	fits := func() bool {
-		return m.used <= math.MaxInt64-bytes && (m.maxBytes == 0 || m.used <= m.maxBytes-bytes) && len(m.entries) <= m.maxFiles-files
+	fits := func(used int64, count int) bool {
+		return used <= math.MaxInt64-bytes && (m.maxBytes == 0 || used <= m.maxBytes-bytes) && count <= m.maxFiles-files
 	}
-	if fits() {
+	if fits(m.used, len(m.entries)) {
 		return true
 	}
 	names := make([]string, 0, len(m.entries))
+	var pinnedBytes int64
 	for name, entry := range m.entries {
 		if entry.readers == 0 {
 			names = append(names, name)
+		} else {
+			pinnedBytes += entry.size
 		}
+	}
+	// Don't evict thumbnails for a write that still cannot fit while readers
+	// hold other entries. Maintenance can always reclaim whatever is idle.
+	if files > 0 && !fits(pinnedBytes, len(m.entries)-len(names)) {
+		return false
 	}
 	sort.Slice(names, func(i, j int) bool {
 		a, b := m.entries[names[i]], m.entries[names[j]]
@@ -336,7 +345,7 @@ func (m *mediaCacheStore) makeRoomLocked(bytes int64, files int) bool {
 	})
 	for _, name := range names {
 		m.removeLocked(name, m.entries[name])
-		if fits() {
+		if fits(m.used, len(m.entries)) {
 			return true
 		}
 	}
@@ -489,6 +498,9 @@ func (m *mediaCacheStore) clear(dry bool) (int, error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !dry {
+		m.videoScenes = nil
+	}
 	scanErr := m.scanLocked()
 	count := 0
 	for name, e := range m.entries {

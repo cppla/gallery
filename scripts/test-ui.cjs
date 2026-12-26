@@ -109,6 +109,7 @@ async function assertTheme(page, theme) {
       });
     });
     const password = crypto.randomBytes(24).toString("hex");
+    const longSettingsUser = "W".repeat(100);
     const config = path.join(temp, "config.json");
     await fs.writeFile(
       config,
@@ -123,6 +124,7 @@ async function assertTheme(page, theme) {
           "magnet-list-only": { password, allow_upload: true, allow_file: false },
           "share-family": { password, root: "旅行照片" },
           "move-without-create": { password, allow_all: false, allow_move: true },
+          [longSettingsUser]: { password },
         },
         allow_all: true,
         allow_settings: true,
@@ -175,6 +177,7 @@ async function assertTheme(page, theme) {
     });
     await page.goto(base);
     await page.locator(".login-brand img").waitFor();
+    await page.locator("#username:focus").waitFor();
     await assertTheme(page, "light");
     assert.equal(await page.locator(".login-brand h1").innerText(), "Gallery");
     await page.waitForFunction(() => document.querySelector(".login-brand img").naturalWidth > 0);
@@ -190,12 +193,13 @@ async function assertTheme(page, theme) {
     await page.getByRole("button", { name: "登录", exact: true }).click();
     assert.equal((await rejectedSignIn).status(), 401);
     await page.getByRole("alert").filter({ hasText: "用户名或密码错误" }).waitFor();
+    await page.locator('#password:focus[aria-describedby="login-error"]').waitFor();
     assert.equal(await page.getByLabel("密码", { exact: true }).inputValue(), "");
     assert.equal(await page.getByLabel("用户名", { exact: true }).inputValue(), "browser-test");
-    await page.getByLabel("密码", { exact: true }).fill(password);
-    await page.getByRole("button", { name: "登录", exact: true }).click();
+    await page.keyboard.insertText(password);
+    await page.keyboard.press("Enter");
     await page.locator("#gallery-app").waitFor();
-    record("a rejected browser sign-in keeps the form available for a successful retry");
+    record("login focuses the username first and lets users retry the password directly after rejection");
     await page.waitForFunction(() => document.querySelector(".brand-mark").naturalWidth > 0);
     assert.equal((await page.locator(".brand").innerText()).split("\n")[0].trim(), "Gallery");
     await assertTheme(page, "light");
@@ -206,6 +210,7 @@ async function assertTheme(page, theme) {
     assert.equal(await languageSelect.inputValue(), "en");
     await page.getByRole("button", { name: "Cache usage", exact: true }).click();
     await page.locator("#dialog-content").getByText("Storage limit", { exact: true }).waitFor();
+    assert.match(await page.locator("#dialog-content").innerText(), /video previews/);
     assert.doesNotMatch(await page.locator("#dialog-content").innerText(), /[一-龥]/);
     await page.locator("#dialog-submit").click();
     await page.getByRole("button", { name: "About Gallery", exact: true }).click();
@@ -474,6 +479,23 @@ async function assertTheme(page, theme) {
       );
     }
     record("six layout modes");
+    const landscape = await browser.newPage({
+      storageState: { cookies: await context.cookies(), origins: [] },
+      hasTouch: true, viewport: { width: 844, height: 320 },
+    });
+    try {
+      await landscape.goto(base);
+      await landscape.locator("#files.layout-grid .file-card").first().waitFor();
+      await landscape.locator("#layout-button").tap();
+      const layouts = landscape.getByRole("menuitem");
+      await layouts.first().waitFor();
+      assert.ok(await layouts.evaluateAll(items => items.every(item => item.getBoundingClientRect().height >= 44)));
+      await landscape.getByRole("menuitem", { name: "纵向瀑布流", exact: true }).tap();
+      await landscape.locator("#files.layout-columns").waitFor();
+      record("landscape touch menus keep 44px rows and the last layout is reachable");
+    } finally {
+      await landscape.close();
+    }
     await page.locator("#sort").selectOption("size");
     await page.locator("#sort-direction").click();
     record("sorting controls");
@@ -762,7 +784,98 @@ async function assertTheme(page, theme) {
       await page.locator("#settings-editor").inputValue(),
     );
     assert.equal(settings.allow_settings, true);
+    const settingsViewport = page.viewportSize();
+    await page.setViewportSize({ width: 320, height: 680 });
+    await page.locator("#settings-users").getByText(longSettingsUser, { exact: true }).click();
+    const settingsEditor = page.locator("#settings-editor");
+    const originalUserSettings = await settingsEditor.inputValue();
+    await settingsEditor.fill("{");
+    await page.locator("#settings-save").focus();
+    const settingsPosition = () => page.evaluate(() =>
+      [window.scrollY, document.querySelector("#settings-dialog").scrollTop, document.activeElement.id]);
+    const beforeError = await settingsPosition();
+    await page.keyboard.press("Enter");
+    const settingsError = page.locator("#settings-message.error");
+    await settingsError.waitFor();
+    assert.ok(await settingsError.evaluate(status => {
+      const box = status.getBoundingClientRect(), pane = status.parentElement.getBoundingClientRect();
+      return box.top >= pane.top - 1 && box.bottom <= pane.bottom + 1;
+    }), "a wrapped username must not hide the settings error below the editor");
+    assert.deepEqual(await settingsPosition(), beforeError);
+    assert.equal(await settingsEditor.inputValue(), "{");
+    await settingsEditor.fill(originalUserSettings);
+    await page.locator("#settings-global").click();
+    await page.setViewportSize(settingsViewport);
+    record("a 320px settings error stays visible without moving focus or the surrounding page");
+    // Deliver a response even after cancellation, as if it was already in flight.
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = async (input, options) => {
+        if (new URL(input, location.href).pathname !== "/api/tests") return fetch(input, options);
+        window.fetch = fetch;
+        await new Promise(resolve => { window.releaseDiagnostics = resolve; });
+        return Response.json({ success: true });
+      };
+    });
+    await page.locator("#settings-diagnostics").click();
+    await page.locator("#dialog-content").getByRole("status").filter({ hasText: "正在加载…" }).waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#settings-add-user").click();
+    const draftName = page.locator("#dialog-content").getByLabel("用户名", { exact: true });
+    await draftName.fill("draft-user");
+    await page.evaluate(() => {
+      window.releaseDiagnostics();
+      delete window.releaseDiagnostics;
+      return new Promise(resolve => requestAnimationFrame(resolve));
+    });
+    assert.equal(await page.locator("#dialog-title").innerText(), "添加用户");
+    assert.equal(await draftName.inputValue(), "draft-user");
+    assert.ok(await draftName.evaluate(input => document.activeElement === input));
+    await page.locator("#dialog-cancel").click();
+    record("late diagnostics cannot replace a new user form or steal focus");
+    await page.route(base + "/api/tests", route =>
+      route.fulfill({ status: 503, json: { error: "诊断暂时不可用" } }), { times: 1 });
+    await page.locator("#settings-diagnostics").click();
+    await page.locator("#dialog-content").getByText("诊断暂时不可用", { exact: true }).waitFor();
+    await page.locator("#dialog-submit").click();
+    record("diagnostics errors appear in the open dialog");
+    await page.route(base + "/api/tests", route =>
+      route.fulfill({ json: { summary: "diagnostic details" } }), { times: 1 });
+    await page.locator("#settings-diagnostics").click();
+    const diagnostics = page.locator("#dialog-content pre").filter({ hasText: "diagnostic details" });
+    await diagnostics.waitFor();
+    assert.ok(await diagnostics.evaluate(node => !node.closest('[role="status"],[aria-live]')));
+    await page.locator("#dialog-submit").click();
+    record("the diagnostics report stays outside the live status announcement");
+    const cacheButton = page.locator("#settings-cache");
+    const cacheURL = base + "/api/clean_cache";
+    let cleanupRequests = 0, releaseFirstCleanup;
+    const firstCleanup = new Promise(resolve => { releaseFirstCleanup = resolve; });
+    await page.route(cacheURL, async route => {
+      if (++cleanupRequests === 1) {
+        await firstCleanup;
+        await route.fulfill({ json: { removed: 2 } });
+      } else await route.fulfill({ status: 503, json: { error: "暂时无法清理缓存" } });
+    });
+    await cacheButton.click();
+    assert.ok(await cacheButton.isDisabled());
+    assert.ok(await cacheButton.evaluate(node => Number(getComputedStyle(node).opacity) < 1));
     await page.locator("#settings-close").click();
+    await page.locator("#more-button").click();
+    const cacheAction = page.getByRole("menuitem", { name: "清理缓存", exact: true });
+    assert.ok(await cacheAction.isDisabled());
+    assert.ok(await cacheAction.evaluate(node => Number(getComputedStyle(node).opacity) < 1));
+    await cacheAction.press("Enter");
+    assert.ok(await cacheAction.isVisible());
+    releaseFirstCleanup();
+    await page.locator("#toast-region").getByText("已清理 2 个缓存文件", { exact: true }).waitFor();
+    assert.ok(await cacheAction.isEnabled());
+    assert.equal(cleanupRequests, 1);
+    await cacheAction.click();
+    await page.locator("#toast-region").getByText("暂时无法清理缓存", { exact: true }).waitFor();
+    assert.equal(cleanupRequests, 2);
+    await page.unroute(cacheURL);
+    record("cache cleanup stays locked across settings and the menu and reports results after closing settings");
     record("administrator JSON settings");
     let settingsLoads = 0, releaseSettingsLoad;
     const settingsLoadGate = new Promise(resolve => { releaseSettingsLoad = resolve; });
@@ -775,8 +888,23 @@ async function assertTheme(page, theme) {
     await page.waitForTimeout(50);
     assert.equal(settingsLoads, 1, "double opening must issue one settings load");
     releaseSettingsLoad(); await page.locator("#settings-editor").waitFor();
+    assert.ok(await page.locator("#settings-save").isDisabled());
     const settingsDraft = JSON.stringify({...settings, slideshow_interval:8}, null, 2);
     await page.locator("#settings-editor").fill(settingsDraft);
+    assert.ok(await page.locator("#settings-save").isEnabled());
+    const settingsMessage = page.locator("#settings-dialog #settings-message");
+    const checkCacheMessage = async (status, json, expected) => {
+      await page.route(base + "/api/clean_cache", route => route.fulfill({status, json}), {times: 1});
+      await cacheButton.click();
+      await settingsMessage.filter({hasText: expected}).waitFor();
+      assert.equal(await page.locator("#settings-editor").inputValue(), settingsDraft);
+      assert.ok(await page.locator("#settings-save").isEnabled());
+      return settingsMessage.evaluate(node => getComputedStyle(node).color);
+    };
+    const cacheErrorColor = await checkCacheMessage(500, {error: "清理失败，请重试"}, "清理失败，请重试");
+    const cacheSuccessColor = await checkCacheMessage(200, {removed: 3}, "已清理 3 个缓存文件");
+    assert.notEqual(cacheErrorColor, cacheSuccessColor);
+    record("cache cleanup reports errors and successful retries inside settings without losing the draft");
     await page.locator("#settings-global").click();
     assert.equal(await page.locator("#form-dialog").isVisible(), false);
     assert.equal(await page.locator("#settings-editor").inputValue(), settingsDraft);
@@ -807,8 +935,22 @@ async function assertTheme(page, theme) {
       });
       return {fetched, release:releaseResolve, requests:() => requests};
     };
+    let releaseCleanup;
+    const cleanupGate = new Promise(resolve => { releaseCleanup = resolve; });
+    await page.route(base + "/api/clean_cache", async route => {
+      await cleanupGate;
+      await route.fulfill({json: {removed: 5}});
+    }, {times: 1});
+    await cacheButton.click();
+    await settingsMessage.filter({hasText: "正在清理缓存…"}).waitFor();
+    assert.ok(await cacheButton.isDisabled());
     let settingsResponse = await holdSettings(400);
     await page.locator("#settings-save").click(); await settingsResponse.fetched;
+    releaseCleanup();
+    await page.waitForFunction(() => !document.querySelector("#settings-cache").hasAttribute("aria-busy"));
+    assert.equal(await settingsMessage.innerText(), "正在保存设置…");
+    assert.ok(await cacheButton.isDisabled());
+    record("a late cleanup response cannot overwrite the settings save status or unlock controls");
     assert.equal(await page.locator("#settings-editor").isEditable(), false);
     assert.equal(await page.locator("#settings-add-user").isDisabled(), true);
     assert.equal(await page.locator("#settings-global").isDisabled(), true);
@@ -823,6 +965,7 @@ async function assertTheme(page, theme) {
     settingsResponse.release();
     await page.waitForFunction(() => !document.querySelector("#settings-editor").readOnly);
     assert.equal(await page.locator("#settings-save").isDisabled(), false);
+    assert.ok(await cacheButton.isEnabled());
     assert.equal(await page.locator("#settings-close").isDisabled(), false);
     assert.equal(await page.locator("#settings-editor").inputValue(), submittedInvalid);
     await page.unroute(base + "/api/settings");
@@ -859,6 +1002,8 @@ async function assertTheme(page, theme) {
     await page.locator("#dialog-cancel").click();
     assert.equal(await page.locator("#settings-editor").inputValue(), userDraft);
     await page.locator("#settings-editor").fill(initialUser);
+    assert.ok(await page.locator("#settings-save").isDisabled());
+    record("settings save is disabled until edited and after restoring the original draft");
     await page.locator("#settings-global").click();
     record("renaming a user with pending edits explains the save and Cancel keeps the draft");
     const beforeAddingUser = await page.locator("#settings-editor").inputValue();

@@ -93,8 +93,10 @@ const uploadRow=(page,name)=>page.locator('.upload-row').filter({has:page.locato
   await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'恢复',exact:true}).click();await until(async()=>await fs.readFile(path.join(data,'回收测试.txt'),'utf8').catch(()=>null)==='restore these exact bytes','restored original');
   await until(async()=>await page.locator('.trash-entry').count()===0,'trash refreshed');record('desktop/mobile recycle bin restores exact original bytes');
-  await rootCrumb.click();
+  const restoredLink=trash.locator('#trash-receipt').getByRole('link',{name:'查看相册',exact:true});
+  await restoredLink.click();
   await page.getByRole('article',{name:'回收测试.txt',exact:true}).waitFor();
+  record('the restore receipt opens the folder containing the restored file');
   await api('delete',{items:[{path:'回收测试.txt',is_dir:false}]});await fs.writeFile(path.join(data,'回收测试.txt'),'new same-name file');
   await page.locator('#trash-button').click();
   await trash.getByRole('button',{name:'恢复',exact:true}).press('Enter');
@@ -137,6 +139,33 @@ const uploadRow=(page,name)=>page.locator('.upload-row').filter({has:page.locato
   await page.getByText('「回收测试-2.txt」已不在回收站。',{exact:true}).waitFor();
   assert.equal(await fs.readFile(path.join(data,'回收测试-2.txt'),'utf8'),'another replacement');await rootCrumb.click();record('confirmed permanent deletion reconciles a lost reply and leaves an unrelated same-name file');
   await page.setViewportSize({width:1440,height:1000});
+  const album='恢复相册', child='相册中的文件.txt';
+  await fs.mkdir(path.join(data,album));
+  await fs.writeFile(path.join(data,album,child),'original');
+  assert.equal((await api('delete',{items:[{path:album,is_dir:true}]})).status,200);
+  const childCheck=page.getByRole('article',{name:child,exact:true}).getByRole('checkbox');
+  for(const dir of [album,album+'-2']){
+   await fs.mkdir(path.join(data,dir));
+   await fs.writeFile(path.join(data,dir,child),'replacement');
+   await page.goto(base+'/?dir='+encodeURIComponent(dir));
+   await childCheck.check();
+  }
+  await page.locator('#trash-button').click();
+  await trash.locator('#trash-search').fill('/'+album);
+  await fs.rename(path.join(data,album+'-2'),path.join(data,'外部移走的相册'));
+  await trash.getByRole('button',{name:'恢复',exact:true}).click();
+  await trash.getByRole('button',{name:'保留两份并恢复',exact:true}).click();
+  await restoredLink.click();
+  await childCheck.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('dir'),album+'-2');
+  assert.equal(await childCheck.isChecked(),false);
+  await page.goBack();
+  await trash.locator('.trash-empty-state').waitFor();
+  assert.equal(await trash.locator('#trash-search').inputValue(),'/'+album);
+  await page.goto(base+'/?dir='+encodeURIComponent(album));
+  assert.equal(await childCheck.isChecked(),true);
+  await rootCrumb.click();
+  record('a numbered restore clears stale picks only at its destination and Back keeps the recycle bin filter');
   await testTrashEmpty({page,data,api,record,until,report});
   const content=Buffer.alloc(17*1024*1024+73);for(let i=0;i<content.length;i++)content[i]=(i*31+17)&255;
   const fixture={name:'断点续传.bin',mimeType:'application/octet-stream',buffer:content};

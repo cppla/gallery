@@ -18,6 +18,7 @@
     search: "m16 16 5 5M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z",
     grid: "M3 3h7v7H3V3Zm11 0h7v7h-7V3ZM3 14h7v7H3v-7Zm11 0h7v7h-7v-7Z",
     list: "M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01",
+    "image-list": "M3 4h6v6H3ZM3 14h6v6H3ZM13 7h8M13 17h8",
     rows: "M3 4h18v6H3V4Zm0 10h18v6H3v-6Zm8-10v6m4 4v6",
     columns: "M3 3h7v18H3V3Zm11 0h7v18h-7V3ZM3 11h7m4 3h7",
     blocks: "M3 3h8v8H3V3Zm10 0h8v8h-8V3ZM3 13h8v8H3v-8Zm10 0h8v8h-8v-8Z",
@@ -31,6 +32,7 @@
     left: "m15 5-7 7 7 7",
     right: "m9 5 7 7-7 7",
     "arrow-down": "M12 3v18m-6-6 6 6 6-6",
+    shuffle: "M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3.5-1.5 5-3.5m4-5C15.5 7.5 17 6 19 6h2m-3-3 3 3-3 3",
     sun: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
     moon: "M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z",
     maximize: "M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5",
@@ -129,15 +131,17 @@
     构建时间: "Built",
     "支持图片、音视频、文档预览与文件管理。": "Preview photos, audio, videos and documents, and manage your files.",
     搜索当前目录: "Search this folder",
-    选择全部文件: "Select all files",
     关闭预览或取消选择: "Close the preview or clear the selection",
     "浏览上一个 / 下一个": "Previous / next item",
     空格: "Space",
     "播放 / 暂停幻灯片": "Play / pause slideshow",
     访客: "Guest",
+    已登录: "Signed in",
     登录: "Sign in",
     退出: "Sign out",
+    "退出失败，请重试": "Could not sign out. Try again.",
     文件空间: "Library",
+    "请求的目录不存在，已返回文件空间": "Folder not found. Returned to your library.",
     上一级: "Parent album",
     查看上级目录: "Show ancestor folders",
     全部文件: "All files",
@@ -155,6 +159,7 @@
     "匹配 {matched} / {total} 项": "{matched} of {total} matched",
     "正在读取，已读取 {n} 项": "Loading · {n} loaded",
     "正在读取目录 · 已读取 {n} 项": "Loading folder · {n} loaded",
+    读取中: "Loading",
     筛选结果持续更新: "Filtering as items load",
     "（部分结果）": " (partial results)",
     "正在读取目录…": "Loading folder…",
@@ -170,11 +175,13 @@
     搜索当前及子相册: "Search this album and subalbums",
     子相册搜索结果: "Results in subalbums",
     正在搜索子相册: "Searching subalbums…",
+    请输入有效的搜索词: "Search text is too long. Try a shorter search.",
     子相册中没有匹配项: "No matches in subalbums",
     已搜索范围内没有匹配项: "No matches in the part searched",
     当前相册: "Current album",
     全选当前相册的匹配项: "Select matches in the current album",
     "搜索范围已达上限或有目录无法读取。可进入子相册或缩小搜索范围。": "Some results could not be shown. Narrow your search or open a subalbum.",
+    "子相册中找到 1 项": "1 match in subalbums",
     "子相册中找到 {n} 项": "{n} matches in subalbums",
     重新搜索: "Retry search",
     查看子相册结果: "View subalbum results",
@@ -194,8 +201,12 @@
     "无法确认全部操作结果。": "The server did not confirm every requested item.",
     "无法确认操作结果，请核对文件后再重试。": "The result is uncertain. Check your files before trying again.",
     "要删除的项目已变化，请重新核对后再删除。": "The items to delete have changed. Review them before deleting.",
+    "要重命名的项目已变化，请重新核对后再重命名。": "The item has changed. Review it before renaming.",
+    "项目已变化，请重新核对后再操作。": "The items have changed. Review them before continuing.",
     "以下项目将永久删除，包括所选文件夹里的内容。此操作无法恢复。": "The listed items, including the contents of selected folders, will be permanently deleted. This cannot be undone.",
     "原位置已有同名项目，可在该项的操作中选择保留两份。": "A name is already in use. Use the item's restore action to keep both copies.",
+    查看未恢复项: "Show failed restores",
+    返回搜索结果: "Back to search results",
     "{n} 项不在当前结果中": "{n} outside current results",
     名称: "Name",
     修改时间: "Modified",
@@ -214,15 +225,19 @@
     纵向瀑布流: "Columns",
     这里还没有文件: "This folder is empty",
     "将文件拖放到这里，或点击上传。": "Drop files here or choose Upload.",
-    "此文件夹为空。": "This folder is empty.",
     没有找到匹配的文件: "No matching files",
     没有找到匹配的照片: "No matching photos",
     此文件夹里没有照片: "No photos in this folder",
+    显示全部文件: "Show all files",
+    重新打乱: "Shuffle again",
     目录读取未完成: "Folder listing incomplete",
+    浏览器不支持分批读取目录: "This browser cannot load folders in batches.",
+    读取目录失败: "Could not load the folder",
+    目录响应格式无效: "Invalid folder listing",
+    "目录读取中断，请刷新重试": "The folder stopped loading. Refresh to try again.",
     "读取超时，请重试。": "The request timed out. Please try again.",
     "登录状态已更改，请重新读取相册。": "Your sign-in changed. Reload to open the current account’s gallery.",
     重新读取: "Retry loading",
-    "关闭“只看照片”可查看其他内容。": "Turn off Photos only to see other items.",
     "试试其他关键词。": "Try another search.",
     全屏: "Fullscreen",
     切换明暗主题: "Toggle theme",
@@ -246,11 +261,21 @@
     预览: "Preview",
     在新窗口打开: "Open in new window",
     下载: "Download",
+    下载原文件: "Download original",
+    打开外部链接: "Open external link",
+    "这个快捷方式指向一个外部地址。": "This shortcut opens an external site.",
+    "此文件暂不支持在线预览。": "No preview is available for this file.",
     打包下载: "Download ZIP",
+    此账户未开启批量下载: "Batch downloads are disabled for this account.",
+    打包下载失败: "Could not download the ZIP file",
+    "无法获取打包下载地址，请刷新页面后重试": "Could not get the ZIP download link. Refresh the page and try again.",
+    "无法获取打包下载地址，请重试": "Could not get the ZIP download link. Try again.",
     "一次最多打包下载 1000 项。请分批选择，或用「下载当前文件夹」下载整个相册。": "Select up to 1,000 items per ZIP, or use “Download folder” for the entire album.",
     正在准备: "Preparing",
     更多: "More",
     复制链接: "Copy links",
+    "已复制 1 个链接": "Link copied",
+    "已复制 {n} 个链接": "{n} links copied",
     分享这张照片: "Share this photo",
     重新加载照片: "Reload photo",
     查看原图: "View original photo",
@@ -287,8 +312,8 @@
     缓存占用: "Cache usage",
     "已清理 {n} 个缓存文件": "Removed {n} cached files",
     "已清理 1 个缓存文件": "Removed 1 cached file",
-    "缩略图和媒体信息缓存保存在资料目录中，重建容器后可继续使用。到期后自动清理；设置容量上限时也会按容量清理。":
-      "Cached thumbnails and media information stay in the data folder when you rebuild the container. Gallery removes expired entries and enforces any storage limit you set.",
+    "缩略图、视频预览片段和媒体信息缓存在资料目录中，重建容器后仍可使用。缓存到期或超过容量上限时自动清理。":
+      "Cached thumbnails, video previews and media information stay in the data folder when you rebuild the container. Gallery clears expired entries and enforces any storage limit you set.",
     已使用: "Space used",
     "已统计（扫描未完成）": "Space used so far",
     容量上限: "Storage limit",
@@ -371,6 +396,7 @@
     "已将 {n} 项移入回收站": "{n} moved to the recycle bin",
     查看回收站: "View recycle bin",
     回收站: "Recycle bin",
+    请先登录再使用回收站删除文件: "Sign in to move files to the recycle bin.",
     "当前账户无法使用回收站。": "The recycle bin is unavailable for this account.",
     "登录已失效，请重新登录查看回收站。": "Sign in again to see your recycle bin.",
     "回收站访问权限已变更。": "Recycle bin access has changed.",
@@ -414,15 +440,23 @@
     "原位置已有同名项目。恢复的项目可以另存为带编号的名称。": "The name is already in use. You can restore the item under a numbered name.",
     "已恢复至 /{path}": "Restored to /{path}",
     文本已保存: "Text saved",
+    "已保存 · {time}": "Saved · {time}",
     复制草稿: "Copy draft",
     已复制草稿: "Draft copied",
     "文件已在别处修改。请复制草稿后重新打开文件。": "The file changed elsewhere. Copy your draft before reopening it.",
     "缩放 / 还原": "Zoom / reset",
     顺时针旋转: "Rotate clockwise",
     环视全景: "View panorama",
+    请等待图片加载完成: "Wait for the photo to finish loading.",
+    当前浏览器不支持全景渲染: "This browser cannot display panoramas.",
+    无法启动全景渲染: "Could not open the panorama.",
     返回平面照片: "Return to flat photo",
     "360° 全景 · 拖动环视 · 双指或滚轮缩放": "360° panorama · Drag to look around · Pinch or scroll to zoom",
     文件信息: "File information",
+    位置: "Location",
+    尺寸: "Dimensions",
+    "拍摄信息 / EXIF": "Camera details / EXIF",
+    "图片说明 / IPTC": "Image description / IPTC",
     上一个: "Previous",
     下一个: "Next",
     关闭预览: "Close preview",
@@ -433,6 +467,7 @@
     播放幻灯片: "Play slideshow",
     暂停幻灯片: "Pause slideshow",
     幻灯片已暂停: "Slideshow paused",
+    "幻灯片开始，按空格暂停": "Slideshow started. Press Space to pause.",
     全局设置: "General settings",
     空间管理: "ADMINISTRATION",
     用户: "Users",
@@ -449,6 +484,9 @@
     选择背景音乐: "Choose background music",
     语言: "Language",
     目标文件夹: "Destination folder",
+    复制到: "Copy to",
+    移动到: "Move to",
+    解压到: "Extract to",
     "根目录 /": "Root folder /",
     搜索文件夹名称或输入完整路径: "Search folder names or enter a full path",
     搜索文件夹或输入新相册名称: "Search folders or enter a new album name",
@@ -471,6 +509,34 @@
     保存: "Save",
     拖放文件到此处: "Drop files here",
     上传到当前文件夹: "Upload to this folder",
+    当前账户没有上传权限: "This account cannot upload files.",
+    当前账户不能预览此文件: "This account cannot preview this file.",
+    "上传 {done} / {total}": "Upload {done} / {total}",
+    "已上传 {n}": "{n} uploaded",
+    "失败 {n}": "{n} failed",
+    "已取消 {n}": "{n} cancelled",
+    "校验 {n}%": "Verifying {n}%",
+    "上传失败 ({n})": "Upload failed ({n})",
+    "分片上传失败 ({n})": "Chunk upload failed ({n})",
+    "有 {n} 个未完成上传。刷新后请在原目录重新选择原文件，校验后继续。":
+      "Unfinished uploads ({n}). After refreshing, select the original files in the same folder to resume.",
+    "有 {n} 个文件已保存，正在等待确认。连接恢复后可刷新页面重试。":
+      "Saved files awaiting confirmation ({n}). Refresh when back online to retry.",
+    等待中: "Waiting",
+    已完成: "Completed",
+    失败: "Failed",
+    取消上传: "Cancel upload",
+    "校验并保存…": "Verifying and saving…",
+    上传队列已更新: "Upload queue updated",
+    "一次最多选择 50000 个文件": "Select up to 50,000 files at a time.",
+    "连接中断，请重试": "Connection lost. Try again.",
+    "连接中断，重试将继续已接收的部分": "Connection lost. Retry to resume the upload.",
+    文件超过上传大小限制: "The file exceeds the upload size limit.",
+    "文件校验失败，请重试": "File verification failed. Try again.",
+    "服务器未确认上传进度，请重试": "The server did not confirm the upload progress. Try again.",
+    服务器返回无效上传位置: "The server returned an invalid upload position.",
+    "文件已保存，但浏览器暂时无法保存上传确认信息。请勿清除浏览器数据，稍后重试或重新选择原文件。":
+      "File saved. Your browser could not save the upload receipt. Keep your browser data and try again later or select the original file again.",
     重试失败: "Retry failed",
     清除已完成: "Clear completed",
     清除已取消: "Clear cancelled",
@@ -491,8 +557,39 @@
     "相册位置已变更，请复制草稿后重新打开文件。": "The album location changed. Copy your draft before reopening the file.",
     "文件位置已变更，请复制草稿后重新打开文件。": "The file location changed. Copy your draft before reopening the file.",
     "文件位置尚未确认，请复制草稿后重新打开文件。": "The file location could not be confirmed. Copy your draft before reopening the file.",
-    "使用 JSON 配置浏览偏好、文件权限和用户目录。更改保存后生效。":
-      "Configure browsing preferences, permissions and user folders as JSON. Changes take effect after saving.",
+    文本内容: "Text content",
+    无法读取文本文件: "Could not read the text file",
+    "文件不是有效的 UTF-8 编码，已禁止在线编辑。请下载原文件后转换编码。":
+      "To edit this file online, download it and convert it to UTF-8 first.",
+    "混合换行 · 修改后保存将统一为 LF；未修改时保留原文":
+      "Mixed line endings · Saving edits converts them to LF. Saving without edits preserves them.",
+    "有未保存的修改 · 保存将统一混合换行为 LF · Ctrl / ⌘ + S 保存":
+      "Unsaved changes · Saving converts mixed line endings to LF · Ctrl / ⌘ + S to save",
+    "有未保存的修改 · Ctrl / ⌘ + S 保存": "Unsaved changes · Ctrl / ⌘ + S to save",
+    放弃未保存的修改: "Discard unsaved changes?",
+    放弃修改: "Discard changes",
+    "当前文本有未保存的修改。继续打开另一个文件？": "Opening another file will discard your changes to this file.",
+    "继续浏览会放弃当前文本的修改。": "Continuing to browse will discard your changes to this file.",
+    "关闭预览会放弃当前文本的修改。": "Closing the preview will discard your changes to this file.",
+    "使用 JSON 配置浏览偏好、文件权限和用户目录。保存后，所有用户都需重新登录。":
+      "Use JSON to configure browsing preferences, file permissions and user folders. Everyone must sign in again after you save.",
+    "正在清理缓存…": "Clearing cache…",
+    "正在保存设置…": "Saving settings…",
+    "已保存，正在重新加载…": "Saved. Reloading…",
+    "设置保存失败，请重试": "Could not save settings. Try again.",
+    设置已保存: "Settings saved",
+    "设置必须是 JSON 对象": "Settings must be a JSON object.",
+    "JSON 格式有误：{detail}": "Invalid JSON. {detail}",
+    放弃未保存的设置: "Discard unsaved settings?",
+    "切换配置会放弃尚未保存的修改。": "Switching settings will discard your changes.",
+    "关闭设置会放弃尚未保存的修改。": "Closing settings will discard your changes.",
+    "添加用户后需要重新登录。请先保存当前设置，或放弃此草稿后继续。":
+      "You’ll need to sign in again after adding a user. Save your settings first or discard this draft to continue.",
+    放弃草稿并继续: "Discard draft and continue",
+    "此账户将无法继续登录，文件会保留。": "This user will lose access. Their files will be kept.",
+    "用户已创建，正在重新加载…": "User created. Reloading…",
+    "用户已重命名，正在重新加载…": "User renamed. Reloading…",
+    "用户已删除，正在重新加载…": "User deleted. Reloading…",
   };
   const language = storage.get("language", C.lang_default || "zh");
   const customLanguages =
@@ -532,8 +629,8 @@
         ? [root, ...root.querySelectorAll("[placeholder],[title],[aria-label]")]
         : [];
     for (const n of nodes) {
-      // Card names and their tooltips contain literal filenames.
-      if (n.matches(".file-card, .file-name, .file-type")) continue;
+      // File and folder names and their tooltips must stay literal.
+      if (n.matches(".file-card, .file-name, .file-type, .tree-name")) continue;
       for (const attr of ["placeholder", "title", "aria-label"]) {
         const value = translation[n.getAttribute(attr)];
         if (typeof value === "string") n.setAttribute(attr, value);
@@ -542,7 +639,7 @@
   }
   const layouts = {
     list: ["列表", "list"],
-    "image-list": ["缩略列表", "list"],
+    "image-list": ["缩略列表", "image-list"],
     grid: ["网格", "grid"],
     blocks: ["方块", "blocks"],
     rows: ["横向瀑布流", "rows"],
@@ -707,6 +804,9 @@
     mediaURL("file", { file: typeof f === "string" ? f : f.path, ...extra });
   const versionedPhotoURL = (f, extra = {}) =>
     fileURL(f, f.image_version ? { v: f.image_version, ...extra } : extra);
+  // Browsers may reuse buffered video ranges without revalidating the URL.
+  const versionedVideoURL = (f, extra) =>
+    fileURL(f, { v: f.entry_version || f.mtime, ...extra });
   const downloadURL = (f) =>
     mediaURL(
       f.is_dir ? "download_dir_zip" : "download",
@@ -862,16 +962,18 @@
     return "file";
   }
   function previewURL(f) {
-    if (C.load_images === false) return null;
-    if (f.is_dir)
-      return C.folder_preview_image === false
-        ? null
-        : mediaURL("preview", { dir: f.path });
-    if (f.preview) return fileURL(f.preview);
-    if (f.custom_preview)
-      return fileURL(decodeURIComponent(f.custom_preview.replace(/^\//, "")));
+    if (C.load_images === false || (f.is_dir && C.folder_preview_image === false)) return null;
+    if (f.preview || f.custom_preview) {
+      if (!can("file")) return null;
+      return fileURL(f.preview || decodeURIComponent(f.custom_preview.replace(/^\//, "")));
+    }
+    if (f.is_dir) {
+      if (C.image_resize_enabled === false || C.allow_preview === false) return null;
+      return mediaURL("preview", { dir: f.path });
+    }
     const custom = C.custom_previews?.[f.ext];
     if (custom) return custom;
+    if (!can("file")) return null;
     const k = kind(f);
     const resize = C.image_resize_dimensions || 480;
     if (C.image_resize_enabled === false)
@@ -896,7 +998,7 @@
           ? {}
           : { convert: 1 }),
       });
-    if (k === "video" && C.ffmpeg)
+    if (k === "video" && C.ffmpeg && f.ext?.toLowerCase() !== "m3u8")
       return fileURL(f, { resize, video_thumb: 1 });
     if (f.ext === "pdf" && C.pdf_preview)
       return fileURL(f, { resize, pdf_thumb: 1 });
@@ -908,9 +1010,11 @@
     const mobile = compactNavigation.matches;
     if (!mobile) classes.remove("sidebar-open");
     const open = mobile ? classes.contains("sidebar-open") : !classes.contains("sidebar-collapsed");
+    const returnFocus = !open && $("sidebar").contains(document.activeElement);
     $("sidebar").inert = !open;
     $("main").inert = mobile && open;
     $("sidebar-toggle").setAttribute("aria-expanded", String(open));
+    if (returnFocus) $("sidebar-toggle").focus({ preventScroll: true });
   }
   function closeMobileSidebar() {
     const classes = document.documentElement.classList;
@@ -1003,14 +1107,15 @@
     $("retry-directory").disabled = S.loading;
     const summary = [countLabel("{n} 个文件夹", S.loadedDirectories),
       countLabel("{n} 个文件", total - S.loadedDirectories), bytes(S.loadedBytes)];
+    const matches = (searchingSubalbums ? localized("当前相册") + " · " : "") +
+      localized("匹配 {matched} / {total} 项").replace("{matched}", S.visible.length).replace("{total}", total);
     if (S.loading) summary.push(countLabel("正在读取，已读取 {n} 项", total));
+    else if (filtered) summary.push(matches);
     $("folder-summary").textContent = summary.join(" · ") + partial;
     $("footer-count").textContent = S.loading
       ? countLabel("正在读取目录 · 已读取 {n} 项", total) +
         (filtered ? " · " + localized("筛选结果持续更新") : "")
-      : (searchingSubalbums ? localized("当前相册") + " · " : "") +
-        (filtered ? localized("匹配 {matched} / {total} 项").replace("{matched}", S.visible.length).replace("{total}", total)
-          : countLabel("共 {n} 项", total)) + partial;
+      : (filtered ? matches : countLabel("共 {n} 项", total)) + partial;
     $("select-all").disabled = S.loading || !!S.loadError || !S.visible.length;
     const selectLabel = searchingSubalbums ? "全选当前相册的匹配项" : "全选当前结果";
     $("select-all").setAttribute("aria-label", translation[selectLabel] || selectLabel);
@@ -1116,9 +1221,13 @@
       reader.releaseLock();
     }
   }
-  // Keep a small per-tab record for forward navigation and breadcrumb returns.
-  // The departing history entry also keeps its view when opening a subfolder.
+  // History restores an exact visit. Breadcrumbs use the most recent visit to that path.
   const directoryViews = new Map();
+  function recentDirectoryView(dir) {
+    let recent;
+    for (const view of directoryViews.values()) if (view.dir === dir) recent = view;
+    return recent;
+  }
   let directoryVisit, shuffleSeed;
   function shuffleRank(name) {
     // Stable within this album visit, independent of listing order or newly added files.
@@ -1135,7 +1244,7 @@
     const saved = JSON.parse(sessionStorage.getItem(lastAlbumViewKey));
     const entry = history.state;
     if (saved && entry && !entry.preview && saved.dir === entry.dir && saved.visit === entry.visit)
-      directoryViews.set(saved.dir, saved);
+      directoryViews.set(saved.visit, saved);
   } catch {}
   const pickPrefix = "gallery.picks." + C.upload_scope + ".";
   const unsavedPicks = new Map();
@@ -1240,9 +1349,9 @@
   }
   function saveDepartingView(push) {
     if (directoryVisit === undefined) return;
-    const view = currentDirectoryView();
-    directoryViews.delete(S.dir);
-    directoryViews.set(S.dir, view);
+    const view = { dir: S.dir, ...currentDirectoryView() };
+    directoryViews.delete(directoryVisit);
+    directoryViews.set(directoryVisit, view);
     if (directoryViews.size > 64) directoryViews.delete(directoryViews.keys().next().value);
     if (push) history.replaceState({ ...history.state, view }, "");
   }
@@ -1263,10 +1372,11 @@
     cancelResultPreview();
     const entry = history.state || {};
     const goingUp = dir !== S.dir && (!dir || S.dir.startsWith(dir + "/"));
-    const recent = directoryViews.get(dir);
     let view;
-    if (!push) view = recent && recent.visit === entry.visit ? recent : entry.view;
-    else if (goingUp && restoreParentView) view = recent;
+    if (!push) {
+      const saved = directoryViews.get(entry.visit);
+      view = saved?.dir === dir ? saved : entry.view;
+    } else if (goingUp && restoreParentView) view = recentDirectoryView(dir);
     saveDepartingView(push);
     directoryVisit = push ? Math.random() : entry.visit ?? Math.random();
     shuffleSeed = view?.shuffleSeed ?? (push ? undefined : entry.shuffleSeed) ?? Math.floor(directoryVisit * 2 ** 32);
@@ -1418,7 +1528,10 @@
   }
   function reloadCurrentDirectory() {
     if (S.trash) return Promise.resolve();
-    scheduleSubalbumSearch();
+    // A second refresh can arrive while the first has temporarily removed the results.
+    const results = $("subalbum-results");
+    const inResults = !results.hidden && results.getBoundingClientRect().top < innerHeight;
+    scheduleSubalbumSearch(inResults ? window.scrollY : subalbumRequest?.restoreTop);
     S.loading = true;
     $("files").setAttribute("aria-busy", "true");
     directoryProgress();
@@ -1458,10 +1571,21 @@
     const dirs = S.dirs.length
       ? S.dirs
       : [{ path: "", basename: "全部文件", is_dir: true }];
+    // Index every ancestor once, even if an intermediate folder is missing.
+    const parents = new Set();
+    for (const d of dirs) {
+      let parent = d.path;
+      while (parent) {
+        const slash = parent.lastIndexOf("/");
+        parent = slash < 0 ? "" : parent.slice(0, slash);
+        if (parents.has(parent)) break;
+        parents.add(parent);
+      }
+    }
     for (const d of dirs) {
       const p = d.path || "";
-      const depth = p ? p.split("/").length : 0;
       const ancestors = p.split("/");
+      const depth = p ? ancestors.length : 0;
       ancestors.pop();
       let anc = "",
         visible = true;
@@ -1477,11 +1601,8 @@
       const active = !S.trash && S.dir === p;
       const row = el("div", "tree-row" + (active ? " active" : ""));
       row.dataset.path = p;
-      row.style.paddingLeft = 8 + depth * 13 + "px";
-      const hasChildren = dirs.some(
-        (x) =>
-          x.path && x.path !== p && (p ? x.path.startsWith(p + "/") : true),
-      );
+      row.style.paddingLeft = "min(" + (8 + depth * 13) + "px, 40%)";
+      const hasChildren = parents.has(p);
       const toggle = btn(
         "",
         hasChildren ? "right" : null,
@@ -1497,7 +1618,9 @@
       toggle.style.visibility = hasChildren ? "visible" : "hidden";
       const open = btn("", p ? "folder" : "home", () => navigate(p), "tree-open");
       open.setAttribute("aria-current", active ? "page" : "false");
-      open.append(el("span", "tree-name", displayName));
+      const name = el("span", "tree-name", displayName);
+      name.title = displayName;
+      open.append(name);
       if (d.files_count !== undefined)
         open.append(el("span", "tree-count", String(d.files_count)));
       row.append(toggle, open);
@@ -1517,12 +1640,25 @@
   }
   function clearSubalbumResults() {
     clearTimeout(subalbumTimer);
-    subalbumRequest?.abort();
+    subalbumRequest?.controller.abort();
+    subalbumRequest = null;
     subalbumFolderRequest?.abort();
     $("subalbum-summary").hidden = true;
     $("subalbum-results").hidden = true;
     $("subalbum-list").replaceChildren();
     updateSubalbumLinks();
+  }
+  function bindSearch(input, apply) {
+    let composing = false;
+    input.addEventListener("compositionstart", () => { composing = true; });
+    // The final input event may precede or follow compositionend.
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      apply(input.value);
+    });
+    input.addEventListener("input", event => {
+      if (!composing && !event.isComposing) apply(input.value);
+    });
   }
   function clearSearch(input) {
     input.value = "";
@@ -1540,20 +1676,26 @@
     $("retry-subalbum-search").hidden = true;
     if (!enabled || !query) return;
     $("subalbum-status").textContent = translation["正在搜索子相册"] || "正在搜索子相册";
-    const controller = subalbumRequest = new AbortController();
+    const controller = new AbortController();
+    const request = subalbumRequest = { controller, restoreTop };
     const dir = S.dir, photosOnly = S.photosOnly;
     if (restoreTop > 0) {
-      const moved = () => { restoreTop = 0; };
+      const moved = event => {
+        const activating = event.type === "pointerdown" || event.type === "touchstart" ||
+          event.key === "Enter" || event.key === " ";
+        if (!activating || !event.target.closest?.("#refresh-tree, #retry-directory, #retry-subalbum-search")) request.restoreTop = 0;
+      };
       for (const event of ["touchstart", "wheel", "keydown", "pointerdown"])
         window.addEventListener(event, moved, { once: true, passive: true, signal: controller.signal });
     }
     subalbumTimer = setTimeout(async () => {
+      const deadline = watchRead(controller);
       try {
         const result = await api("search_subalbums", { dir, query, photos_only: photosOnly }, "POST", false, controller.signal);
-        if (controller.signal.aborted) return;
+        controller.signal.throwIfAborted();
         const key = result.files.length ? "子相册中找到 {n} 项" :
           result.partial ? "已搜索范围内没有匹配项" : "子相册中没有匹配项";
-        let summary = (translation[key] || key).replace("{n}", result.files.length);
+        let summary = countLabel(key, result.files.length);
         if (result.partial) {
           const hint = "搜索范围已达上限或有目录无法读取。可进入子相册或缩小搜索范围。";
           summary += " · " + (translation[hint] || hint);
@@ -1562,11 +1704,16 @@
         $("subalbum-list").replaceChildren(...result.files.map(file => subalbumResult(file, dir)));
         $("subalbum-results").hidden = !result.files.length;
         updateSubalbumLinks();
-        if (restoreTop > 0 && !S.viewer) window.scrollTo(0, restoreTop);
+        if (request.restoreTop > 0 && !S.viewer) window.scrollTo(0, request.restoreTop);
+        request.restoreTop = 0;
       } catch (error) {
-        if (controller.signal.aborted || clearListingForChangedSession(error)) return;
+        if (request !== subalbumRequest) return;
+        if (controller.signal.reason?.name === "TimeoutError") error = controller.signal.reason;
+        else if (controller.signal.aborted || clearListingForChangedSession(error)) return;
         $("subalbum-status").textContent = error.message;
-        $("retry-subalbum-search").hidden = false;
+        $("retry-subalbum-search").hidden = error.status === 400 && error.message === "请输入有效的搜索词";
+      } finally {
+        deadline.stop();
       }
     }, 300);
   }
@@ -1690,6 +1837,7 @@
     }
   }
   function setSort(key, desc) {
+    stopVideoPreview();
     S.sort = key;
     S.desc = desc;
     storage.set("sort", key);
@@ -1705,11 +1853,101 @@
       return terms.every(term => name.includes(term));
     };
     const files = S.files.filter(f => (!S.photosOnly || kind(f) === "image") && matches(f));
-    const hasOtherMatches = !S.loading && S.photosOnly && terms.length > 0 &&
+    const hasOtherMatches = !S.loading && S.photosOnly &&
       !files.length && S.files.some(matches);
     files.sort((a, b) => compareFiles(a, b, S.sort, S.desc));
     return { files, hasOtherMatches };
   }
+  // A hover clip belongs to one card, never to the full player's playback session.
+  const hoverPlayback = window.matchMedia("(any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference)");
+  let videoPreview;
+  function stopVideoPreview() {
+    if (!videoPreview) return;
+    const { timer, video, progress } = videoPreview;
+    videoPreview = null;
+    clearTimeout(timer);
+    if (!video) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.remove();
+    progress.remove();
+  }
+  function bindVideoPreview(card, preview, file) {
+    // Wait for actual mouse movement. Scrolling a card under a stationary
+    // pointer, touching it or closing a dialog must not start a download.
+    let finished = false;
+    preview.onpointerleave = preview.onpointercancel = e => {
+      if (e.pointerType !== "mouse") return;
+      finished = false;
+      if (videoPreview?.card === card) stopVideoPreview();
+    };
+    preview.onpointermove = e => {
+      if (finished || e.pointerType !== "mouse" || e.buttons) return;
+      if (videoPreview?.card === card) {
+        videoPreview.x = e.clientX;
+        videoPreview.y = e.clientY;
+        return;
+      }
+      if (!hoverPlayback.matches || navigator.connection?.saveData || menuState || document.hidden) return;
+      stopVideoPreview();
+      const task = videoPreview = { card, x: e.clientX, y: e.clientY, layout: S.layout, search: S.search };
+      const start = () => {
+        if (videoPreview !== task) return;
+        const job = thumbnailJobs.get(card);
+        if (!card.isConnected || !preview.contains(document.elementFromPoint(task.x, task.y)) || S.loadError || !job ||
+            job.status === "failed" || job.status === "exhausted" ||
+            document.hidden || menuState || document.querySelector("dialog[open]") ||
+            !hoverPlayback.matches || navigator.connection?.saveData) return stopVideoPreview();
+        // A streamed directory can still replace the automatic poster with
+        // a hand-picked cover. Resume on completion, without polling.
+        if (S.loading || job.status !== "ready") {
+          task.resume = start;
+          return;
+        }
+        task.resume = null;
+        const video = task.video = el("video", "video-preview");
+        const progress = task.progress = el("span", "video-preview-progress");
+        video.muted = video.defaultMuted = true;
+        video.playsInline = true;
+        video.disablePictureInPicture = true;
+        video.setAttribute("aria-hidden", "true");
+        progress.setAttribute("aria-hidden", "true");
+        const stop = () => {
+          if (videoPreview !== task) return;
+          finished = true; // Don't download the clip again until the mouse returns.
+          stopVideoPreview();
+        };
+        video.onended = video.onerror = video.onpause = stop;
+        video.onplaying = () => {
+          if (!video.videoWidth) return stop();
+          video.dataset.ready = "true";
+        };
+        video.ontimeupdate = () => {
+          // A growing MP4 can report its buffered time as the duration.
+          // After a restart a cached poster may have no timing hint. Keep
+          // the bar hidden until we have a duration instead of guessing.
+          const seekable = video.seekable.length && video.seekable.end(0) > 0;
+          const seconds = seekable && video.networkState === HTMLMediaElement.NETWORK_IDLE
+            ? video.duration : job.previewSeconds || (seekable ? video.duration : 0);
+          if (seconds > 0) progress.style.transform = "scaleX(" + Math.min(1, video.currentTime / seconds) + ")";
+        };
+        preview.append(video, progress);
+        video.src = versionedVideoURL(file, { video_preview: 1, stream: 1 });
+        video.play().catch(stop);
+      };
+      task.timer = setTimeout(start, 400);
+    };
+  }
+  hoverPlayback.addEventListener("change", stopVideoPreview);
+  navigator.connection?.addEventListener?.("change", () => {
+    if (navigator.connection.saveData) stopVideoPreview();
+    scheduleViewport();
+  });
+  document.addEventListener("visibilitychange", stopVideoPreview);
+  document.addEventListener("pointerdown", stopVideoPreview, true);
+  document.addEventListener("keydown", stopVideoPreview, true);
+  window.addEventListener("pagehide", stopVideoPreview);
   const thumbnailJobs = new Map();
   const thumbnailRetentionBudget = 32 * 1024 * 1024;
   const detachedThumbnails = new Map();
@@ -1738,6 +1976,7 @@
     return job;
   }
   function disposeCard(card, keepThumbnail = false) {
+    if (videoPreview?.card === card) stopVideoPreview();
     const job = thumbnailJobs.get(card);
     if (!job) return;
     job.disposed = true;
@@ -1912,6 +2151,10 @@
           emptyFolderPreview = response.headers.get("X-Gallery-Empty-Preview") === "1" ||
             response.headers.get("ETag")?.replace(/^W\//, "") === '"empty-folder"';
         }
+        if (url.searchParams.has("video_thumb")) {
+          const seconds = Number(response.headers.get("X-Gallery-Preview-Seconds"));
+          job.previewSeconds = seconds > 0 && seconds <= 20 ? seconds : 0;
+        }
         let blob;
         try { blob = await thumbnailBlob(response, controller.signal, deadline); }
         catch (error) {
@@ -1929,6 +2172,7 @@
       }
       if (job.disposed || controller.signal.aborted) return;
       job.status = "ready";
+      if (videoPreview?.card === job.card) videoPreview.resume?.();
       S.thumbnailFailures.delete(job.url);
       if (!emptyFolderPreview) {
         job.img.hidden = false;
@@ -1982,7 +2226,7 @@
     clearTimeout(thumbnailTimer);
     thumbnailTimer = 0;
     const candidates = [], offscreen = [];
-    const preload = Math.max(320, innerHeight);
+    const preload = navigator.connection?.saveData ? 0 : Math.max(320, innerHeight);
     let nextRetry = Infinity;
     for (const job of thumbnailJobs.values()) {
       const rect = job.card.getBoundingClientRect();
@@ -2071,6 +2315,8 @@
       });
     } else if (S.layout === "rows") {
       const gap = 9, preview = mobile ? 145 : 190, h = preview + 34;
+      // Leave separate hit areas for the checkbox and menu, including card borders.
+      const minCardWidth = 96;
       let row = [], total = 0, y = 0;
       const flush = (last) => {
         const room = Math.max(1, width - gap * (row.length - 1));
@@ -2086,6 +2332,10 @@
       };
       S.visible.forEach((file, index) => {
         const w = Math.min(width, preview * Math.max(0.7, Math.min(2.5, fileRatio(file))));
+        const scale = (width - gap * row.length) / (total + w);
+        if (row.length && scale < 1 &&
+            (w * scale < minCardWidth || row.some(entry => entry.w * scale < minCardWidth)))
+          flush(false);
         row.push({ index, w }); total += w;
         if (total + gap * (row.length - 1) >= width) flush(false);
       });
@@ -2129,9 +2379,10 @@
       // Preserve the focused element while a user scrolls with the keyboard.
       const focused = document.activeElement?.closest(".file-card");
       if (focused && container.contains(focused)) {
-        const index = Number(focused.dataset.index);
-        if (S.visible[index]?.path === focused.dataset.path)
-          wanted.set(focused.dataset.path, positions[index]);
+        const path = focused.dataset.path;
+        let index = Number(focused.dataset.index);
+        if (S.visible[index]?.path !== path) index = S.visible.findIndex(f => f.path === path);
+        if (index !== -1) wanted.set(path, positions[index]);
       }
     } else S.visible.forEach((file, index) => wanted.set(file.path, { index }));
     for (const [key, card] of S.cards) {
@@ -2154,6 +2405,7 @@
         card.style.height = position.h + "px";
         if (position.preview !== undefined)
           card.style.setProperty("--virtual-preview-height", position.preview + "px");
+        else card.style.removeProperty("--virtual-preview-height");
       }
       if (card !== next) container.insertBefore(card, next);
       next = card.nextElementSibling;
@@ -2169,13 +2421,16 @@
   }
   function render() {
     if (S.trash) return;
+    if (videoPreview && (videoPreview.layout !== S.layout || videoPreview.search !== S.search)) stopVideoPreview();
     const { files, hasOtherMatches } = sortedFiles();
     S.visible = files;
     updateSubalbumLinks();
     S.streamRendered = S.files.length;
     const container = $("files");
     const virtual = S.visible.length > 200;
-    if (S.renderLayout !== S.layout) clearCards();
+    // Only the plain list omits thumbnails. All other layouts can reuse
+    // decoded images and pending requests as their cards change shape.
+    if ((S.renderLayout === "list") !== (S.layout === "list")) clearCards();
     else if (S.virtual && !virtual) {
       // A stream batch or a filter can cross the 200-card threshold. Keep
       // matching cards, their decoded images and any in-flight requests.
@@ -2186,35 +2441,52 @@
     }
     S.renderLayout = S.layout;
     container.className = "files layout-" + S.layout + (virtual ? " virtual-files" : "");
-    $("list-heading").hidden = !["list", "image-list"].includes(S.layout);
+    $("list-heading").hidden = !files.length || !["list", "image-list"].includes(S.layout);
     if (virtual) buildVirtualLayout();
     else { S.virtual = null; container.style.removeProperty("height"); }
     const hasSearch = !!S.search.trim();
     $("empty-state").hidden = !!S.loadError || S.visible.length !== 0 || (hasSearch && S.searchSubalbums);
-    $("show-other-matches").hidden = !hasOtherMatches;
+    const reveal = $("show-other-matches");
+    reveal.hidden = !hasOtherMatches || !!S.loadError;
+    if (!reveal.hidden) {
+      // A scoped search replaces the local empty state with its search summary.
+      reveal.textContent = localized(hasSearch ? "显示匹配的其他项目" : "显示全部文件");
+      const host = $(hasSearch && S.searchSubalbums ? "subalbum-summary" : "empty-state");
+      if (reveal.parentElement !== host) host.append(reveal);
+    }
     $("empty-state").querySelector("h2").textContent = S.loading ? "正在读取目录…" :
       S.photosOnly ? (hasSearch ? "没有找到匹配的照片" : "此文件夹里没有照片") :
       hasSearch ? "没有找到匹配的文件" : "这里还没有文件";
     $("empty-state").querySelector("p").textContent = S.loading ? "文件会分批显示，读取完成后可选择全部。" :
       hasOtherMatches ? "" : hasSearch ? "试试其他关键词。" :
-      S.photosOnly && S.files.length ? "关闭“只看照片”可查看其他内容。" :
-        can("upload") ? "将文件拖放到这里，或点击上传。" : "此文件夹为空。";
+      can("upload") ? "将文件拖放到这里，或点击上传。" : "";
     $("photos-only").setAttribute("aria-pressed", String(S.photosOnly));
     directoryProgress();
     const layoutButton = $("layout-button");
     layoutButton.replaceChildren(icon(layouts[S.layout][1]), document.createTextNode(layouts[S.layout][0]));
     $("sort").value = S.sort;
-    $("sort-direction").style.transform = S.desc ? "" : "rotate(180deg)";
-    $("sort-direction").setAttribute("aria-description", sortDirectionLabel(S.desc));
+    const direction = $("sort-direction"), shuffle = S.sort === "random";
+    const action = localized(shuffle ? "重新打乱" : "切换排序方向");
+    direction.title = action;
+    direction.setAttribute("aria-label", action);
+    direction.style.transform = shuffle || S.desc ? "" : "rotate(180deg)";
+    if (shuffle) direction.removeAttribute("aria-description");
+    else direction.setAttribute("aria-description", sortDirectionLabel(S.desc));
+    const symbol = shuffle ? "shuffle" : "arrow-down";
+    if (direction.dataset.icon !== symbol) {
+      direction.dataset.icon = symbol;
+      direction.replaceChildren(icon(symbol));
+    }
     updateSortHeadings($("list-heading"), S.sort, S.desc);
     updateViewport();
+    videoPreview?.resume?.();
     updateSelection();
     if (S.loading && !S.viewer && history.state?.preview) run(restorePreview);
     else if (S.viewer && S.files.some((file) => file.path === S.viewer.file.path)) {
-      S.viewer.order = S.visible.filter((file) => !file.is_dir);
+      S.viewer.order = S.visible.filter(canPreview);
       if (!S.viewer.order.some((file) => file.path === S.viewer.file.path)) S.viewer.order.push(S.viewer.file);
       S.viewer.index = S.viewer.order.findIndex((file) => file.path === S.viewer.file.path);
-      $("viewer-position").textContent = S.viewer.index + 1 + " / " + S.viewer.order.length + (S.loading ? " · 读取中" : "");
+      $("viewer-position").textContent = viewerPosition(S.viewer);
       $("viewer-prev").hidden = $("viewer-next").hidden = S.viewer.order.length < 2;
       updateSlideshowButton(S.viewer);
     }
@@ -2277,11 +2549,16 @@
       const mark = el("span", "play-mark");
       mark.append(icon("play"));
       preview.append(mark);
+      if (thumb && !f.preview && !f.custom_preview && !C.custom_previews?.[f.ext])
+        bindVideoPreview(card, preview, f);
     }
     if (!f.is_dir && f.ext)
       preview.append(el("span", "file-kind", f.ext.toUpperCase()));
     const details = el("div", "file-details");
-    details.append(el("span", "file-name", f.basename));
+    const name = el("span", "file-name", f.basename);
+    name.title = f.basename;
+    if (f.is_dir && thumb) name.prepend(icon("folder"));
+    details.append(name);
     const sub = el("span", "file-subtitle");
     sub.append(
       el(
@@ -2335,17 +2612,23 @@
         run(() => openFile(f));
       } else if (e.key === " ") {
         e.preventDefault();
+        if (e.repeat) return;
         toggleSelection(f, e.shiftKey);
-      } else if (S.virtual && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+        card.scrollIntoView({ block: "nearest" });
+      } else if (!e.altKey && !e.ctrlKey && !e.metaKey && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
         e.preventDefault();
         const current = S.visible.findIndex((file) => file.path === f.path);
         const next = e.key === "Home" ? 0 : e.key === "End" ? S.visible.length - 1 :
           Math.max(0, Math.min(S.visible.length - 1, current + (e.key === "ArrowDown" ? 1 : -1)));
-        const position = S.virtual.positions[next];
-        const top = $("files").getBoundingClientRect().top + scrollY + position.y;
-        window.scrollTo(0, Math.max(0, top - 100));
-        updateViewport();
-        S.cards.get(S.visible[next].path)?.focus({ preventScroll: true });
+        const path = S.visible[next].path;
+        if (S.virtual && !S.cards.has(path)) {
+          const top = $("files").getBoundingClientRect().top + scrollY + S.virtual.positions[next].y;
+          window.scrollTo(0, Math.max(0, top - 100));
+          updateViewport();
+        }
+        const target = S.cards.get(path);
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView({ block: "nearest" });
       }
     });
     return card;
@@ -2354,6 +2637,10 @@
     const index = range ? S.visible.findIndex((file) => file.path === f.path) : -1;
     const anchor = range && S.selected.has(S.anchor) ? S.visible.findIndex((file) => file.path === S.anchor) : -1;
     if (range && anchor >= 0 && index >= 0) {
+      if (S.loading || S.loadError) {
+        updateSelection(); // Undo a native checkbox click without changing the saved picks.
+        return toast(localized("目录读取未完成"), true);
+      }
       const lo = Math.min(index, anchor),
         hi = Math.max(index, anchor);
       for (const file of S.visible.slice(lo, hi + 1)) {
@@ -2394,7 +2681,10 @@
     }
     for (const file of S.visible) {
       if (checked) S.selected.add(file.path);
-      else S.selected.delete(file.path);
+      else {
+        S.selected.delete(file.path);
+        if (S.anchor === file.path) S.anchor = null;
+      }
     }
     savePicks();
     updateSelection();
@@ -2456,6 +2746,7 @@
           continue;
         }
         const b = btn(a.label, a.icon, () => a.fn());
+        if (a.danger) b.classList.add("danger-text");
         b.title = a.label;
         if (a.key === "download" && fs.length > 1) b.id = "selection-download-zip";
         actions.append(b);
@@ -2473,6 +2764,7 @@
   }
   let menuState;
   function menu(entries, trigger, point) {
+    stopVideoPreview();
     if (!point && menuState?.trigger === trigger) {
       hideMenu(true);
       return;
@@ -2494,14 +2786,20 @@
         entry.label,
         entry.icon,
         () => {
+          if (b.getAttribute("aria-disabled") === "true") return;
           hideMenu(true);
           return entry.fn();
         },
         entry.danger ? "danger-text" : entry.className || "",
       );
       b.setAttribute("role", "menuitem");
+      if (entry.disabled) b.setAttribute("aria-disabled", "true");
       b.tabIndex = -1;
-      if (entry.active) b.classList.add("active");
+      if (entry.active) {
+        b.classList.add("active");
+        b.setAttribute("aria-current", "true");
+        b.append(icon("check"));
+      }
       m.append(b);
     });
     // Translate before measuring so longer menu labels also fit at the right edge.
@@ -2515,7 +2813,9 @@
     m.style.top = (fitsAbove ? anchor.top - rect.height - 4 :
       Math.max(7, Math.min(anchor.bottom + 4, innerHeight - rect.height - 7))) + "px";
     m.scrollTop = 0;
-    m.querySelector("button")?.focus({ preventScroll: true });
+    const current = m.querySelector("button.active");
+    current?.scrollIntoView({ block: "nearest" });
+    (current || m.querySelector("button"))?.focus({ preventScroll: true });
     trigger.setAttribute("aria-expanded", "true");
     menuState = { trigger, x: window.scrollX, y: window.scrollY, width: innerWidth, height: innerHeight };
   }
@@ -2526,23 +2826,29 @@
     trigger?.setAttribute("aria-expanded", "false");
     if (restoreFocus) trigger?.focus({ preventScroll: true });
   }
+  function canPreview(f) {
+    if (f.is_dir) return false;
+    if (C.allow_file && C.allow_load_text_file !== false) return true;
+    if (kind(f) === "code") return C.allow_load_text_file !== false;
+    return can("file") || !!f.url;
+  }
   function operationEntries(fs) {
     const one = fs.length === 1,
       f = fs[0];
     return [
-      one && {
+      one && (f.is_dir || canPreview(f)) && {
         label: f.is_dir ? "打开文件夹" : "预览",
         icon: f.is_dir ? "folder" : "external",
         fn: () => openFile(f),
       },
-      one && {
+      one && (f.is_dir || can("file")) && {
         label: "在新窗口打开",
         icon: "external",
         fn: () => {
           const url = f.is_dir
             ? new URL("/?dir=" + encodeURIComponent(f.path), location.origin)
                 .href
-            : fileURL(f);
+            : kind(f) === "video" ? versionedVideoURL(f) : fileURL(f);
           window.open(url, "_blank", "noopener,noreferrer");
         },
       },
@@ -2562,6 +2868,7 @@
       },
       one &&
         kind(f) === "code" &&
+        canPreview(f) &&
         can("text_edit") && {
           label: "编辑文本",
           icon: "code",
@@ -2833,7 +3140,7 @@
       return translation["已有同名文件或相册，请换个名称"] || "已有同名文件或相册，请换个名称";
     return filenameError(value);
   }
-  async function promptText(title, label, value = "", { checkName, ...options } = {}) {
+  async function promptText(title, label, value = "", { checkName, skipUnchanged, ...options } = {}) {
     return formDialog(
       title,
       (box) => {
@@ -2849,7 +3156,8 @@
         }
         l.append(input);
         box.append(l);
-        return () => input.value.trim();
+        // An existing name may have meaningful surrounding whitespace.
+        return () => skipUnchanged && input.value === value ? null : input.value.trim();
       },
       options,
     );
@@ -2879,14 +3187,18 @@
     const hasExtension = !f.is_dir && dot > 0 && dot < f.basename.length - 1;
     const name = await promptText("重命名", "文件名称", f.basename, {
       albumScoped: true,
-      checkName: value => value.trim() === f.basename ? "" : newFilenameError(value),
+      skipUnchanged: true,
+      checkName: value => value === f.basename || value.trim() === f.basename ? "" : newFilenameError(value),
       selectEnd: hasExtension ? dot : f.basename.length,
     });
-    if (name && name !== f.basename) await operate("rename", [f], { name });
+    if (!name || name === f.basename) return;
+    if (!targetsStillMatch([f], S.files))
+      return toast(localized("要重命名的项目已变化，请重新核对后再重命名。"), true);
+    await operate("rename", [f], { name });
   }
   async function createFile(isDir) {
     const dir = S.dir;
-    const initialName = isDir ? "新建文件夹" : "新建文件.txt";
+    const initialName = isDir ? localized("新建文件夹") : localized("新建文件") + ".txt";
     const name = await promptText(
       isDir ? "新建文件夹" : "新建文件",
       "名称", initialName,
@@ -2940,6 +3252,12 @@
       (path !== S.dir && !sourceFolders.some(src => path === src || path.startsWith(src + "/")));
     const candidates = [...paths].filter(eligible);
     const submit = { move: "移动到这里", copy: "复制到这里", unzip: "解压到这里" }[action];
+    const confirm = $("dialog-submit");
+    // Loading more results or selecting an extraction path moves focus to a new action.
+    const ignoreHeldEnter = e => {
+      if (e.key === "Enter" && e.repeat && !e.isComposing) e.preventDefault();
+    };
+    $("dialog-form").addEventListener("keydown", ignoreHeldEnter);
     return formDialog(
       { copy: "复制到", move: "移动到", unzip: "解压到" }[action],
       (box) => {
@@ -2951,9 +3269,19 @@
         input.autocomplete = "off";
         input.placeholder = canCreate ? "搜索文件夹或输入新相册名称" : "搜索文件夹名称或输入完整路径";
         label.append(input);
+        let notice;
         if (action === "unzip") {
-          const warning = el("p", "lifecycle-note", "解压会替换目标文件夹内的同名文件。");
-          warning.id = "extract-warning";
+          notice = "解压会替换目标文件夹内的同名文件。";
+        } else if (S.visible.length < S.files.length) {
+          // A card menu acts only on its own file, even when other picks are hidden.
+          const hidden = new Set(files.map(file => file.path));
+          for (const file of S.visible) hidden.delete(file.path);
+          if (hidden.size) notice = countLabel("已选 {n} 项", files.length) + " · " +
+            countLabel("{n} 项不在当前结果中", hidden.size);
+        }
+        if (notice) {
+          const warning = el("p", "lifecycle-note", notice);
+          warning.id = action === "unzip" ? "extract-warning" : "transfer-selection";
           input.setAttribute("aria-describedby", warning.id);
           box.append(warning);
         }
@@ -3009,7 +3337,7 @@
             createError.textContent = error;
             createError.hidden = !error;
           }
-          $("dialog-submit").disabled = destination === null;
+          confirm.disabled = destination === null;
           list.replaceChildren();
           list.scrollTop = 0;
           if (!matches.length) {
@@ -3024,7 +3352,7 @@
                 if (action !== "unzip") return closeForm({ dir: path });
                 input.value = "/" + path;
                 renderMatches();
-                $("dialog-submit").focus();
+                confirm.focus();
               }, "");
               b.append(el("span", path ? "directory-path" : "", path || "根目录 /"));
               list.append(b);
@@ -3043,21 +3371,38 @@
           appendPage();
         }
         input.addEventListener("input", renderMatches);
-        input.addEventListener("keydown", e => {
-          if (e.key === "ArrowDown" && !e.isComposing) {
+        function pickerKeydown(e) {
+          if (e.isComposing) return;
+          if (e.target === input && e.key === "Enter" && action === "unzip") {
+            // A typed path needs the same explicit confirmation as a clicked result.
             e.preventDefault();
-            list.querySelector("button")?.focus();
+            if (!e.repeat && destination !== null) confirm.focus();
+            return;
           }
-        });
+          if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          if (e.target !== input && !(e.target.parentElement === list && e.target.matches("button"))) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            const next = e.target === input ? list.querySelector("button") : e.target.nextElementSibling;
+            next?.focus();
+          } else if (e.key === "ArrowUp" && e.target !== input) {
+            e.preventDefault();
+            (e.target.previousElementSibling || input).focus();
+          }
+        }
+        input.addEventListener("keydown", pickerKeydown);
+        list.addEventListener("keydown", pickerKeydown);
         renderMatches();
         return () => destination === null ? null : { dir: destination };
       },
       { submit, danger: action === "unzip", albumScoped: true },
-    );
+    ).finally(() => $("dialog-form").removeEventListener("keydown", ignoreHeldEnter));
   }
   async function transfer(action, fs) {
     const target = await chooseDirectory(action, fs);
     if (!target) return;
+    if (!targetsStillMatch(fs, S.files))
+      return toast(localized("项目已变化，请重新核对后再操作。"), true);
     let dir = target.dir;
     let created;
     try {
@@ -3185,7 +3530,7 @@
           : apiURL("file", { file: f.path }),
       )
       .join("\n");
-    await copyLinkText(links, "已复制 " + fs.length + " 个链接", "文件链接", fs.length);
+    await copyLinkText(links, countLabel("已复制 {n} 个链接", fs.length), "文件链接", fs.length);
   }
   async function copyLinkText(links, message, title, count, signal) {
     try {
@@ -3216,10 +3561,12 @@
     }
   }
   async function openFile(f, edit = false) {
+    stopVideoPreview();
     if (f.is_dir) {
       await navigate(f.path);
       return;
     }
+    if (!canPreview(f)) return toast(localized("当前账户不能预览此文件"), true);
     if (
       S.viewer?.dirty &&
       !(await confirmItems(
@@ -3230,7 +3577,7 @@
       ))
     )
       return;
-    const order = S.visible.filter((x) => !x.is_dir);
+    const order = S.visible.filter(canPreview);
     if (!order.some((x) => x.path === f.path)) order.push(f);
     if (!S.viewer)
       S.viewer = {
@@ -3248,12 +3595,15 @@
       };
     S.viewer.order = order;
     S.viewer.index = order.findIndex((x) => x.path === f.path);
+    const keyboardOpen = document.activeElement?.matches(":is(.file-card, .file-menu-button):focus-visible");
     if (!$("viewer").open) {
       $("viewer-info").hidden = true;
       $("viewer").showModal();
       if (kind(f) === "image") $("viewer").focus({ preventScroll: true });
     }
     await renderViewer(f, edit);
+    if (keyboardOpen && S.viewer?.file === f)
+      $("viewer-stage").querySelector("video, audio")?.focus({ preventScroll: true });
   }
   function videoSpeedControl(media, signal) {
     const select = el("select", "video-speed");
@@ -3317,7 +3667,7 @@
     media.addEventListener("loadedmetadata", () => {
       try {
         const saved = JSON.parse(sessionStorage.getItem(key));
-        if (saved?.mtime === file.mtime && saved.size === file.filesize &&
+        if (saved && saved.mtime === file.mtime && saved.size === file.filesize && saved.version === file.entry_version &&
             Number.isFinite(media.duration) && Number.isFinite(saved.time) &&
             saved.time > 0 && saved.time < media.duration)
           media.currentTime = saved.time;
@@ -3329,7 +3679,7 @@
         if (media.ended || media.currentTime <= 0 || media.currentTime >= media.duration)
           sessionStorage.removeItem(key);
         else
-          sessionStorage.setItem(key, JSON.stringify({ time: media.currentTime, mtime: file.mtime, size: file.filesize }));
+          sessionStorage.setItem(key, JSON.stringify({ time: media.currentTime, mtime: file.mtime, size: file.filesize, version: file.entry_version }));
       } catch {}
     }
     for (const event of ["seeked", "pause", "ended"])
@@ -3413,6 +3763,9 @@
       run(() => renderViewer(current, false, current.image_version ? "auto" : "retry"));
     }
   }
+  function viewerPosition(v) {
+    return v.index + 1 + " / " + v.order.length + (S.loading ? " · " + localized("读取中") : "");
+  }
   async function renderViewer(f, edit = false, mode = "auto") {
     const v = S.viewer;
     if (!v) return;
@@ -3435,7 +3788,7 @@
     v.request = request;
     const stage = $("viewer-stage");
     $("viewer-title").textContent = f.basename;
-    $("viewer-position").textContent = v.index + 1 + " / " + v.order.length + (S.loading ? " · 读取中" : "");
+    $("viewer-position").textContent = viewerPosition(v);
     $("viewer-prev").hidden = v.order.length < 2;
     $("viewer-next").hidden = v.order.length < 2;
     $("viewer-status").textContent =
@@ -3521,6 +3874,7 @@
           loadNextPhotoSize();
           return;
         }
+        zoom.disabled = rotate.disabled = true;
         const reopen = mode => {
           if (controller.signal.aborted) return;
           pauseSlideshow(v);
@@ -3554,19 +3908,17 @@
       const slideshow = btn("", null, toggleSlideshow, "icon-button");
       slideshow.id = "viewer-slideshow";
       const rotate = ibtn("rotate", "顺时针旋转", () => {
-        v.rotate = (v.rotate + 90) % 360;
+        // Keep CSS interpolating clockwise through 270° → 360°.
+        v.rotate += 90;
         transformImage();
       });
-      tools.append(
-        ibtn("zoom", "缩放 / 还原", () => {
-          if (v.panorama) return v.panorama.toggleZoom();
-          v.zoom = v.zoom === 1 ? 2 : 1;
-          v.x = v.y = 0;
-          transformImage();
-        }),
-        rotate,
-        slideshow,
-      );
+      const zoom = ibtn("zoom", "缩放 / 还原", () => {
+        if (v.panorama) return v.panorama.toggleZoom();
+        v.zoom = v.zoom === 1 ? 2 : 1;
+        v.x = v.y = 0;
+        transformImage();
+      });
+      tools.append(zoom, rotate, slideshow);
       updateSlideshowButton(v);
       common();
       bindPhotoGestures(stage, img, v, controller.signal);
@@ -3601,7 +3953,7 @@
           }
           f.metadataLoaded = true;
           renderMetadata(f);
-          if (replaced && v.zoom === 1 && !v.rotate)
+          if (replaced && v.zoom === 1 && v.rotate % 360 === 0)
             $("viewer-status").textContent = bytes(f.filesize) + " · " + date(f.mtime, true);
         }
         if (retryTimer !== null) startPhoto();
@@ -3652,7 +4004,7 @@
           media.defaultPlaybackRate = media.playbackRate;
           reload.hidden = true;
           status.textContent = "正在加载视频…";
-          media.src = f.url || fileURL(f, { retry: Date.now() });
+          media.src = f.url || versionedVideoURL(f, { retry: Date.now() });
           return media.play();
         });
         reload.hidden = true;
@@ -3683,7 +4035,7 @@
         tools.append(videoSpeedControl(media, controller.signal));
         if (!f.url) rememberVideoPosition(media, f, controller.signal);
       }
-      media.src = f.url || fileURL(f, retryQuery);
+      media.src = f.url || (audio ? fileURL(f, retryQuery) : versionedVideoURL(f, retryQuery));
       media.addEventListener("error", () => {
         if (v.request === request)
           showUnsupported(
@@ -3704,6 +4056,7 @@
     } else if (isText) {
       stage.append(el("span", "viewer-loading", "正在读取文本…"));
       common();
+      const focusBeforeLoad = document.activeElement;
       let loaded;
       try {
         loaded = await api("load_text_file", { file: f.path }, "POST", true, controller.signal);
@@ -3728,10 +4081,10 @@
       });
       editor.addEventListener("keydown", (e) => {
         if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !editor.readOnly) {
+          const caret = editor.selectionStart;
+          if (caret !== editor.selectionEnd) return;
           e.preventDefault();
-          const a = editor.selectionStart,
-            b = editor.selectionEnd;
-          editor.setRangeText("  ", a, b, "end");
+          editor.setRangeText("  ", caret, caret, "end");
           editor.dispatchEvent(new Event("input"));
         }
       });
@@ -3741,6 +4094,8 @@
         const save = ibtn("save", "保存文本", saveEditor);
         save.classList.add("editor-save");
         tools.prepend(save);
+        if (edit && document.activeElement === focusBeforeLoad)
+          editor.focus({ preventScroll: true });
       }
     } else {
       showUnsupported(
@@ -3749,6 +4104,11 @@
       );
       common();
     }
+  }
+  function wheelZoom(value, increase, fit) {
+    const next = increase ? value * 1.1 : value / 1.1;
+    // Both double-click and the toolbar recognize an exact fit after round trips.
+    return Math.abs(next - fit) < 1e-12 ? fit : next;
   }
   function bindPhotoGestures(stage, img, v, signal) {
     const pointers = new Map();
@@ -3769,7 +4129,7 @@
     }, { signal });
     img.addEventListener("wheel", e => {
       e.preventDefault();
-      if (e.deltaY) zoomAt(e, Math.max(0.25, Math.min(8, v.zoom * (e.deltaY < 0 ? 1.1 : 0.9))));
+      if (e.deltaY) zoomAt(e, Math.max(0.25, Math.min(8, wheelZoom(v.zoom, e.deltaY < 0, 1))));
     }, { passive: false, signal });
     const bounds = new ResizeObserver(() => {
       if (!v.panorama && (v.x || v.y)) positionPhoto(stage, img, v);
@@ -3819,7 +4179,8 @@
       if (pointers.size && pointers.values().next().value.pointerType !== e.pointerType) return;
       pointers.set(e.pointerId, e);
       if (pointers.size === 2 || v.zoom > 1) pauseSlideshow(v);
-      e.target.setPointerCapture(e.pointerId);
+      // A failed request can remove the image before the finger lifts.
+      (e.pointerType === "touch" ? stage : e.target).setPointerCapture(e.pointerId);
       anchorGesture();
       if (pointers.size === 1 && e.pointerType === "touch" && e.target === img) start.tapTime = e.timeStamp;
       else lastTap = null;
@@ -3891,7 +4252,7 @@
     $("viewer-status").textContent =
       Math.round(v.zoom * 100) +
       "% · " +
-      v.rotate +
+      (v.rotate % 360) +
       "° · " +
       bytes(v.file.filesize);
   }
@@ -3921,12 +4282,12 @@
   function renderMetadata(f) {
     const panel = $("viewer-info");
     panel.replaceChildren();
-    const section = (title, values) => {
+    const section = (title, values, label = key => key) => {
       if (!values || !Object.keys(values).length) return;
-      panel.append(el("h3", "", title));
+      panel.append(el("h3", "", localized(title)));
       const dl = el("dl");
       Object.entries(values).forEach(([key, val]) => {
-        const dt = el("dt", "", key),
+        const dt = el("dt", "", label(key)),
           dd = el("dd");
         if (
           key === "gps" &&
@@ -3967,7 +4328,7 @@
       修改时间: date(f.mtime, true),
       类型: f.mime || f.ext || "—",
       ...(f.image ? { 尺寸: f.image.width + " × " + f.image.height } : {}),
-    });
+    }, localized);
     section("拍摄信息 / EXIF", f.image?.exif);
     section("图片说明 / IPTC", f.image?.iptc);
   }
@@ -4038,7 +4399,7 @@
       v.dirty = editor.value !== value || editorSaves.has(target.path);
       $("viewer-status").textContent = v.dirty
         ? editorDirtyStatus(v)
-        : "已保存 · " + new Date().toLocaleTimeString();
+        : localized("已保存 · {time}").replace("{time}", new Date().toLocaleTimeString(language === "en" ? "en" : undefined));
       if (!v.dirty) toast("文本已保存");
     }
   }
@@ -4284,6 +4645,7 @@
     }
     canvas.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || pointers.size >= 2) return;
+      pauseSlideshow(v);
       pointers.set(e.pointerId, e);
       canvas.setPointerCapture(e.pointerId);
       anchor();
@@ -4305,7 +4667,8 @@
       (e) => {
         e.preventDefault();
         if (!e.deltaY) return;
-        zoom = clampZoom(zoom * (e.deltaY > 0 ? 1.1 : 0.9));
+        pauseSlideshow(v);
+        zoom = clampZoom(wheelZoom(zoom, e.deltaY > 0, fitZoom));
         anchor();
         draw();
       },
@@ -4318,6 +4681,7 @@
     const status = $("viewer-status"), previousStatus = status.textContent;
     v.panorama = {
       toggleZoom() {
+        pauseSlideshow(v);
         zoom = zoom === fitZoom ? fitZoom / 2 : fitZoom;
         anchor();
         draw();
@@ -4339,6 +4703,20 @@
   let completedUploads = 0, cancelledUploads = 0, nextUploadIndex = 0;
   const failedUploads = new Set();
   const blockedUploads = new Map();
+  const pendingDrops = new Map();
+  const discardingUploads = new Map();
+  let uploadBatch = 0;
+  function resetUploadCursor() {
+    blockedUploads.clear();
+    nextUploadIndex = 0;
+  }
+  function awaitsEarlierDrop(q) {
+    for (const [batch, {prefix, names}] of pendingDrops) {
+      if (batch < q.batch && q.target.startsWith(prefix) &&
+          names.has(q.target.slice(prefix.length).split("/", 1)[0])) return true;
+    }
+    return false;
+  }
   // A folder upload and a file picked inside that folder can share a target.
   // Leave ".." intact for the server's path validation.
   const uploadPathKey = (path) => path.split("/").filter((part) => part && part !== ".").join("/");
@@ -4381,12 +4759,16 @@
     if (file) return openFile(file);
     toast(missingMessage, true);
   }
-  function queueFiles(files, dir = S.dir) {
+  function queueFiles(files, dir = S.dir, batch = ++uploadBatch) {
     if (!can("upload")) {
       toast("当前账户没有上传权限", true);
       return;
     }
     if (!files.length) return;
+    // A slow directory read can finish after a later selection. Keep both the
+    // visible rows and the overwrite order tied to the original drop.
+    const before = batch < uploadBatch ? S.uploadQueue.findIndex(q => q.batch > batch) : -1;
+    const later = before < 0 ? null : S.uploadQueue.splice(before);
     const rows = document.createDocumentFragment();
     for (const entry of files) {
       const f = entry.file || entry,
@@ -4395,6 +4777,7 @@
         file: f,
         relativePath: path,
         dir,
+        batch,
         target: uploadPathKey(dir + "/" + path),
         status: "waiting",
         progress: 0,
@@ -4403,10 +4786,11 @@
       S.uploadQueue.push(q);
       rows.append(createUploadRow(q));
     }
-    $("upload-list").append(rows);
+    if (later) S.uploadQueue = S.uploadQueue.concat(later);
+    $("upload-list").insertBefore(rows, later?.[0].row ?? null);
     $("upload-panel").hidden = false;
     updateUploadSummary();
-    run(processUploads);
+    if (!pendingDrops.has(batch)) run(processUploads);
   }
   function createUploadRow(q) {
     q.row = el("div", "upload-row");
@@ -4420,15 +4804,32 @@
     q.row.append(top, progress);
     return q.row;
   }
+  function hasUploadQueue() {
+    return S.uploadQueue.length > 0 || !$("resume-hint").hidden;
+  }
   function showUploadQueue() {
+    if (!hasUploadQueue()) return;
     closeMobileSidebar();
     $("upload-panel").hidden = false;
     $("upload-close").focus({ preventScroll: true });
   }
+  function closeUploadQueue() {
+    const panel = $("upload-panel");
+    if (panel.hidden) return;
+    cancelResultPreview();
+    const focused = panel.contains(document.activeElement);
+    panel.hidden = true;
+    if (focused) {
+      const trigger = hasUploadQueue() ? "more-button" : "upload-button";
+      $(S.trash ? "trash-title" : trigger).focus({ preventScroll: true });
+    }
+  }
   function updateUploadSummary() {
     const total = S.uploadQueue.length, failed = failedUploads.size;
-    const finished = completedUploads + cancelledUploads + failed === total;
-    let title = total ? "上传 " + completedUploads + " / " + total : "上传文件";
+    const finished = !pendingDrops.size && completedUploads + cancelledUploads + failed === total;
+    let title = total
+      ? localized("上传 {done} / {total}").replace("{done}", completedUploads).replace("{total}", total)
+      : localized("上传文件");
     if (finished) {
       S.uploadPaused = false;
       $("upload-pause").textContent = "暂停";
@@ -4440,14 +4841,17 @@
         toast(countLabel("有 {n} 项上传失败", failed), true, link);
       }
       if (failed || cancelledUploads) {
-        const outcomes = ["已上传 " + completedUploads];
-        if (failed) outcomes.push("失败 " + failed);
-        if (cancelledUploads) outcomes.push("已取消 " + cancelledUploads);
+        const outcomes = [countLabel("已上传 {n}", completedUploads)];
+        if (failed) outcomes.push(countLabel("失败 {n}", failed));
+        if (cancelledUploads) outcomes.push(countLabel("已取消 {n}", cancelledUploads));
         title = outcomes.join(" · ");
       }
     }
     if ($("upload-title").textContent !== title) $("upload-title").textContent = title;
-    $("upload-retry").hidden = failed === 0;
+    const retry = $("upload-retry");
+    if (!failed && !retry.hidden && document.activeElement === retry)
+      $("upload-close").focus({ preventScroll: true });
+    retry.hidden = failed === 0;
     $("upload-pause").hidden = finished;
     const clear = $("upload-clear-completed");
     clear.hidden = !completedUploads && !cancelledUploads;
@@ -4468,23 +4872,20 @@
     }
     S.uploadQueue = remaining;
     // Waiting entries for a busy upload target are indexed in the old array.
-    blockedUploads.clear();
-    nextUploadIndex = 0;
+    resetUploadCursor();
     updateUploadSummary();
   }
   function clearCompletedUploads() {
     removeUploadRows(q => q.status === "done" || q.status === "cancelled");
-    if (!S.uploadQueue.length && $("resume-hint").hidden) {
-      $("upload-panel").hidden = true;
-      $("upload-button").focus({ preventScroll: true });
-    } else {
-      $("upload-close").focus({ preventScroll: true });
-    }
+    if (!hasUploadQueue()) closeUploadQueue();
+    else $("upload-close").focus({ preventScroll: true });
   }
   function setUploadStatus(q, status, error = "") {
     if (q.status === status) return;
     if (q.status === "failed") {
       failedUploads.delete(q);
+      if (document.activeElement === q.retryButton)
+        $("upload-close").focus({ preventScroll: true });
       q.retryButton.remove();
       q.retryButton = null;
     }
@@ -4505,8 +4906,7 @@
     q.status = status;
     if (status === "waiting") {
       // An explicit retry or a paused resumable upload can precede the cursor.
-      blockedUploads.clear();
-      nextUploadIndex = 0;
+      resetUploadCursor();
     }
     q.row.classList.toggle("failed", status === "failed");
     const canCancel = !q.saving && (status === "waiting" || status === "uploading");
@@ -4546,7 +4946,7 @@
           data = JSON.parse(xhr.responseText);
         } catch {}
         if (xhr.status < 200 || xhr.status >= 300 || data?.success === false)
-          reject(new Error(data?.error || "上传失败 (" + xhr.status + ")"));
+          reject(new Error(data?.error || countLabel("上传失败 ({n})", xhr.status)));
         else if (hasUploadReceipt(data)) resolve(data);
         else reject(new Error("服务器未确认文件已保存，请重试。"));
       };
@@ -4618,6 +5018,12 @@
       for (const record of pendingAcknowledgments.values()) {
         if (++processed > maximumAcknowledgments) break;
         try {
+          // A second tab may have already confirmed this receipt while we
+          // were offline. Don't send a stale retry or touch its resume data.
+          if (record.persisted && localStorage.getItem(acknowledgmentPrefix + record.id) === null) {
+            pendingAcknowledgments.delete(record.id);
+            continue;
+          }
           // Durable completion knowledge must exist before removing a retry
           // record. Otherwise a lost ack response plus receipt eviction can
           // turn an old browser retry record into a duplicate upload.
@@ -4660,14 +5066,20 @@
     });
     return acknowledgmentDrain;
   }
-  function resumeRecords() {
+  function resumeRecords(unavailable = []) {
+    let raw;
+    try { raw = localStorage.getItem(resumeStorageKey); }
+    catch { return unavailable; }
     try {
-      const value = JSON.parse(localStorage.getItem(resumeStorageKey) || "[]");
+      const value = JSON.parse(raw || "[]");
       return Array.isArray(value) ? value.filter(r => r && /^[a-f0-9]{64}$/.test(r.id) && r.expires_at * 1000 > Date.now()).slice(-32) : [];
     } catch { return []; }
   }
   function saveResume(q, state) {
-    const records = resumeRecords().filter(r => r.id !== q.resumeID);
+    // A transient read failure must never overwrite other upload records.
+    const previous = resumeRecords(null);
+    if (!previous) return false;
+    const records = previous.filter(r => r.id !== q.resumeID);
     if (state) records.push({id:q.resumeID, dir:q.dir, path:q.relativePath, size:q.file.size,
       fingerprint:q.fingerprint, expires_at:state.expires_at});
     let persisted = false;
@@ -4694,19 +5106,23 @@
     return result?.success === true && typeof result.path === "string" && result.path.length > 0;
   }
   function updateResumeHint() {
-    const count = C.resumable_uploads ? resumeRecords().length : 0;
     const hint = $("resume-hint");
     const pending = C.resumable_uploads ? pendingAcknowledgments.size : 0;
+    // Saved files can still have a resume record while acknowledgments back off.
+    const count = C.resumable_uploads ? resumeRecords().filter(r => !pendingAcknowledgments.has(r.id)).length : 0;
     hint.hidden = !count && !pending;
-    hint.textContent = (count ? "有 " + count + " 个未完成上传。刷新后请在原目录重新选择原文件，校验后继续。" : "") +
-      (pending ? "有 " + pending + " 个文件已保存，正在等待确认。连接恢复后可刷新页面重试。" : "");
+    hint.textContent = [
+      count && countLabel("有 {n} 个未完成上传。刷新后请在原目录重新选择原文件，校验后继续。", count),
+      pending && countLabel("有 {n} 个文件已保存，正在等待确认。连接恢复后可刷新页面重试。", pending),
+    ].filter(Boolean).join(" ");
+    if (hint.hidden && $("upload-list").childElementCount === 0) closeUploadQueue();
   }
   function uploadInterrupted(q) {
     if (q.status === "cancelling" || q.status === "cancelled" || q.pauseRequested) {
       const e = new Error("上传已暂停或取消"); e.name="AbortError"; throw e;
     }
   }
-  function cancelUpload(q) {
+  async function cancelUpload(q) {
     if (q.resumable && q.status === "uploading") {
       // Let the active request settle first. Even a pending init may return a new reservation.
       setUploadStatus(q, "cancelling");
@@ -4716,7 +5132,20 @@
     }
     if (q.resumeID) {
       setUploadStatus(q, "cancelling");
-      return discardUpload(q);
+      // A paused or failed upload has left the active map. Reserve its
+      // target until cancellation finishes so a re-selection cannot reuse it.
+      discardingUploads.set(q.target, (discardingUploads.get(q.target) || 0) + 1);
+      try {
+        await discardUpload(q);
+      } finally {
+        const remaining = discardingUploads.get(q.target) - 1;
+        if (remaining) discardingUploads.set(q.target, remaining);
+        else {
+          discardingUploads.delete(q.target);
+          run(processUploads);
+        }
+      }
+      return;
     }
     setUploadStatus(q, "cancelled");
     q.xhr?.abort();
@@ -4754,7 +5183,7 @@
       worker.onmessage = ({data}) => {
         if (data.error) {finish();reject(new Error(data.error));}
         else if (data.fingerprint) {finish();resolve(data.fingerprint);}
-        else if (q.status === "uploading") q.statusText.textContent = "校验 " + Math.round(data.progress) + "%";
+        else if (q.status === "uploading") q.statusText.textContent = countLabel("校验 {n}%", Math.round(data.progress));
       };
       worker.onerror = () => {finish();reject(new Error("文件校验失败，请重试"));};
       worker.postMessage({file:q.file});
@@ -4774,7 +5203,7 @@
       xhr.onload = () => {
         let result;try{result=JSON.parse(xhr.responseText);}catch{}
         if(xhr.status>=200 && xhr.status<300 && result?.success) resolve(result);
-        else reject(new Error(result?.error || "分片上传失败 ("+xhr.status+")"));
+        else reject(new Error(result?.error || countLabel("分片上传失败 ({n})", xhr.status)));
       };
       xhr.onerror = () => reject(new Error("连接中断，重试将继续已接收的部分"));
       xhr.onabort = () => {const e=new Error("上传已暂停或取消");e.name="AbortError";reject(e);};
@@ -4884,11 +5313,12 @@
     if ($("upload-panel").hidden && !failedUploads.size) toast("上传队列已更新");
   }
   function nextWaitingUpload(active) {
+    const busy = target => active.has(target) || discardingUploads.has(target);
     // Entries skipped for a busy target precede the cursor. Only compare the
     // first waiting entry for each of those targets to preserve submission order.
     let first = Infinity;
     for (const [target, group] of blockedUploads) {
-      if (active.has(target)) continue;
+      if (busy(target)) continue;
       while (group.next < group.indices.length) {
         const index = group.indices[group.next];
         if (S.uploadQueue[index].status === "waiting") {
@@ -4908,7 +5338,8 @@
       const index = nextUploadIndex++;
       const q = S.uploadQueue[index];
       if (q.status !== "waiting") continue;
-      if (!active.has(q.target)) return q;
+      if (pendingDrops.size && awaitsEarlierDrop(q)) continue;
+      if (!busy(q.target)) return q;
       if (!blockedUploads.has(q.target)) blockedUploads.set(q.target, {indices: [], next: 0});
       blockedUploads.get(q.target).indices.push(index);
     }
@@ -5001,8 +5432,21 @@
           }
         }
       }
-      for (const entry of entries) if (entry) await walk(entry);
-      queueFiles(out, dir);
+      // Until enumeration finishes, only the dropped top-level names can
+      // collide. Other files and sibling albums can start immediately.
+      const batch = ++uploadBatch, root = uploadPathKey(dir);
+      const names = new Set(entries.filter(Boolean).map(entry => entry.name));
+      pendingDrops.set(batch, {prefix: root ? root + "/" : "", names});
+      try {
+        for (const entry of entries) if (entry) await walk(entry);
+        queueFiles(out, dir, batch);
+      } finally {
+        pendingDrops.delete(batch);
+        if (!pendingDrops.size) updateUploadSummary();
+        // Revisit waiting entries even when the folder was empty or unreadable.
+        if (batch < uploadBatch) resetUploadCursor();
+        run(processUploads);
+      }
     } else queueFiles([...dataTransfer.files], dir);
   }
   async function openSettings() {
@@ -5013,9 +5457,24 @@
       S.settingsUser = "default";
       renderSettings();
       $("settings-dialog").showModal();
+      $("settings-editor").parentElement.scrollTop = 0;
     } finally {
       S.settingsLoading = false;
     }
+  }
+  function setSettingsMessage(text, error = false) {
+    const status = $("settings-message");
+    status.classList.toggle("error", error);
+    status.textContent = text;
+    if (text) {
+      // A wrapped username can push feedback below the editor. Scroll only
+      // this pane, leaving the dialog, page and keyboard focus in place.
+      const pane = status.parentElement;
+      const box = status.getBoundingClientRect(), view = pane.getBoundingClientRect();
+      // The message is last. The scroll limit preserves the pane's bottom padding.
+      if (box.bottom > view.bottom) pane.scrollTop += box.top - view.top;
+    }
+    return status.firstChild;
   }
   function renderSettings() {
     const users = $("settings-users");
@@ -5045,7 +5504,8 @@
       null,
       2,
     );
-    $("settings-message").textContent = "";
+    $("settings-save").disabled = true;
+    setSettingsMessage("");
     $("settings-diagnostics").hidden = !can("tests");
     $("settings-cache").hidden = !(can("tasks") || C.clean_cache_allow_manual);
   }
@@ -5069,16 +5529,17 @@
       return;
     S.settingsUser = name;
     renderSettings();
+    $("settings-editor").parentElement.scrollTop = 0;
   }
   function parseSettings() {
     let parsed;
     try {
       parsed = JSON.parse($("settings-editor").value);
     } catch (e) {
-      throw new Error("JSON 格式有误：" + e.message);
+      throw new Error(localized("JSON 格式有误：{detail}").replace("{detail}", () => e.message));
     }
     if (!parsed || Array.isArray(parsed) || typeof parsed !== "object")
-      throw new Error("设置必须是 JSON 对象");
+      throw new Error(localized("设置必须是 JSON 对象"));
     return parsed;
   }
   async function writeSettings(data) {
@@ -5090,7 +5551,7 @@
     controls.forEach(({node}) => { node.disabled = true; });
     editor.readOnly = true;
     $("settings-dialog").setAttribute("aria-busy", "true");
-    $("settings-message").textContent = "正在保存设置…";
+    setSettingsMessage("正在保存设置…");
     try {
       await api("settings", data);
       // Success invalidates the current session. Keep controls locked until
@@ -5101,12 +5562,12 @@
       controls.forEach(({node, disabled}) => { node.disabled = disabled; });
       editor.readOnly = wasReadOnly;
       $("settings-dialog").removeAttribute("aria-busy");
-      $("settings-message").textContent = error.message || "设置保存失败，请重试";
+      setSettingsMessage(error.message || "设置保存失败，请重试", true);
       throw error;
     }
   }
   async function saveSettings() {
-    if (S.settingsSaving) return;
+    if (S.settingsSaving || !settingsDirty()) return;
     const parsed = parseSettings(), username = S.settingsUser;
     if (!await writeSettings({
       is_default: username === "default",
@@ -5115,7 +5576,7 @@
     })) return;
     S.settings[username] = parsed;
     $("settings-editor").value = JSON.stringify(parsed, null, 2);
-    $("settings-message").textContent = "已保存，正在重新加载…";
+    setSettingsMessage("已保存，正在重新加载…");
     toast("设置已保存");
     location.reload();
   }
@@ -5217,35 +5678,64 @@
     toast("用户已删除，正在重新加载…");
     location.reload();
   }
-  async function showDiagnostics() {
-    const data = await api("tests", {}, "GET");
-    await formDialog(
-      "运行诊断",
-      (box) => {
-        const pre = el("pre", "", JSON.stringify(data, null, 2));
-        pre.style.whiteSpace = "pre-wrap";
-        pre.style.fontSize = "12px";
-        box.append(pre);
-        return true;
-      },
-      { submit: "完成" },
-    );
+  function showReport(title, action, renderReport) {
+    // Only update this report, never reopen the shared dialog over another form.
+    // Keep the full diagnostic output outside the live region.
+    const status = el("div", "", "正在加载…"), report = el("div");
+    status.setAttribute("role", "status");
+    const closed = formDialog(title, box => box.append(status, report), { submit: "完成" });
+    const controller = new AbortController();
+    api(action, {}, "GET", false, controller.signal).then(data => {
+      if (controller.signal.aborted) return;
+      status.textContent = "";
+      renderReport(report, data);
+    }).catch(error => {
+      if (!controller.signal.aborted)
+        status.replaceChildren(el("p", "form-error", error.message));
+    });
+    return closed.finally(() => controller.abort());
+  }
+  function showDiagnostics() {
+    return showReport("运行诊断", "tests", (box, data) => {
+      const pre = el("pre", "", JSON.stringify(data, null, 2));
+      pre.style.whiteSpace = "pre-wrap";
+      pre.style.fontSize = "12px";
+      box.append(pre);
+    });
   }
   async function cleanCache() {
-    const result = await api("clean_cache", {});
-    toast(countLabel("已清理 {n} 个缓存文件", result.removed || 0));
+    // Both entry points share one request, even if the menu is reopened.
+    const button = $("settings-cache"), settings = $("settings-dialog");
+    if (button.hasAttribute("aria-busy")) return;
+    button.setAttribute("aria-busy", "true");
+    button.setAttribute("aria-disabled", "true");
+    const pending = settings.open && setSettingsMessage("正在清理缓存…");
+    const report = (message, error = false) => {
+      // Saving, switching users or reopening settings replaces the pending text.
+      if (pending && !pending.isConnected) return;
+      if (pending && settings.open) setSettingsMessage(message, error);
+      else toast(message, error);
+    };
+    try {
+      const result = await api("clean_cache", {});
+      report(countLabel("已清理 {n} 个缓存文件", result.removed || 0));
+    } catch (error) {
+      report(error.message, true);
+    } finally {
+      button.removeAttribute("aria-busy");
+      button.removeAttribute("aria-disabled");
+      $("context-menu").querySelector(".clean-cache")?.removeAttribute("aria-disabled");
+    }
   }
-  async function showStorage() {
-    const data=await api("cache_stats",{},"GET");
-    await formDialog("缓存占用", box=>{
-      box.append(el("p","lifecycle-note","缩略图和媒体信息缓存保存在资料目录中，重建容器后可继续使用。到期后自动清理；设置容量上限时也会按容量清理。"));
+  function showStorage() {
+    return showReport("缓存占用", "cache_stats", (box, data) => {
+      box.append(el("p","lifecycle-note","缩略图、视频预览片段和媒体信息缓存在资料目录中，重建容器后仍可使用。缓存到期或超过容量上限时自动清理。"));
       const dl=el("dl","storage-stats");
       const values={[data.scan_complete?"已使用":"已统计（扫描未完成）"]:bytes(data.bytes),"容量上限":data.max_bytes>0?bytes(data.max_bytes):"不限容量","缓存文件":String(data.files),
         "保留期限":countLabel("{n} 小时", data.max_age_hours),"状态":!data.scan_complete?"扫描未完成，暂停使用缓存":data.enabled?"正常":"已关闭"};
       Object.entries(values).forEach(([key,value])=>dl.append(el("dt","",key),el("dd","",value)));
       box.append(dl,el("p","lifecycle-note","每分钟检查过期缓存；保留期限从缓存生成时起算。"));
-      return true;
-    },{submit:"完成"});
+    });
   }
   function setupMagnetDownloads() {
     const dialog = $("magnet-dialog"), input = $("magnet-link"), submit = $("magnet-submit");
@@ -5504,7 +5994,7 @@
         // Cancellation can remove the folder being browsed. Replace the dead history entry
         // and leave the magnet draft available when the user next opens the queue.
         if (dialog.open) dialog.close();
-        const dir = containing.dir, view = directoryViews.get(dir);
+        const dir = containing.dir, view = recentDirectoryView(dir);
         history.replaceState({ dir, visit: view?.visit, view }, "", albumURL(dir));
         await navigate(dir, false);
         toast("下载目录已移除，已返回所属相册");
@@ -5668,7 +6158,19 @@
     return openQueue;
   }
   let trashItems = [], trashMatches = [], trashBusy = false, trashEmptying = false;
-  let trashSort = "date", trashDesc = true, trashLayout, trashLimit = 100;
+  let trashSort = "date", trashDesc = true, trashLayout, trashLimit = 100, trashSearch = "";
+  let reviewingRestores = false;
+  const reviewActions = el("p", "folder-actions");
+  const reviewButton = btn("", null, () => {
+    reviewingRestores = !reviewingRestores;
+    renderTrash();
+    if (reviewingRestores) $("trash-list").querySelector(".trash-actions button")?.focus();
+    else $("trash-search").focus();
+  });
+  reviewActions.hidden = true;
+  reviewButton.setAttribute("aria-controls", "trash-list");
+  reviewActions.append(reviewButton);
+  $("trash-receipt").after(reviewActions);
   let trashVisit = 0, pendingTrashAction, trashListRequest, trashLoaded = false;
   let trashHistoryID, trashRestoreTop = 0;
   const trashHistoryKey = "gallery.trashViews." + C.upload_scope;
@@ -5676,7 +6178,7 @@
   try { trashViews = new Map(JSON.parse(sessionStorage.getItem(trashHistoryKey) || "[]")); } catch {}
   function rememberTrashView() {
     if (!S.trash) return;
-    const view = { search: $("trash-search").value, limit: trashLimit, top: trashRestoreTop || window.scrollY,
+    const view = { search: trashSearch, limit: trashLimit, top: trashRestoreTop || window.scrollY,
       sort: trashSort, desc: trashDesc, layout: trashLayout };
     trashViews.delete(trashHistoryID);
     trashViews.set(trashHistoryID, view);
@@ -5717,6 +6219,7 @@
     });
     $("trash-empty").disabled = trashBusy || !trashLoaded || !trashItems.length;
     $("trash-empty-label").textContent = trashEmptying ? "正在清空…" : "清空回收站";
+    $("trash-headings").hidden = trashLayout !== "list" || !trashMatches.length;
     $("trash-list").setAttribute("aria-busy", String(trashBusy));
     updateTrashSelection();
   }
@@ -5758,8 +6261,14 @@
   async function openTrash(push = true) {
     if ($("trash-button").hidden) return;
     closeMobileSidebar();
-    if (S.trash && trashBusy) return;
-    if (!S.trash) {
+    const switchingVisits = !push && history.state?.trashVisit !== trashHistoryID;
+    if (S.trash && trashBusy && !switchingVisits) return;
+    if (!S.trash || switchingVisits) {
+      if (S.trash) {
+        rememberTrashView();
+        trashListRequest?.abort();
+        selectedTrashIDs.clear();
+      }
       if (S.viewer) {
         if (!await confirmViewerClose(S.viewer)) return;
         dismissViewer();
@@ -5782,7 +6291,8 @@
       scheduleSubalbumSearch();
       updateBreadcrumbs();
       renderTree();
-      $("trash-search").value = view?.search || "";
+      trashSearch = view?.search || "";
+      $("trash-search").value = trashSearch;
       trashLimit = view?.limit || 100;
       trashSort = view?.sort || "date";
       trashDesc = view?.desc ?? true;
@@ -5814,6 +6324,7 @@
       if (visit !== trashVisit) return;
       trashMatches = [];
       trashLoaded = false;
+      reviewActions.hidden = true;
       const summary = $("trash-summary");
       if (error.status === 401 || error.status === 403 || error.code === "scope_changed") {
         trashItems = [];
@@ -5861,11 +6372,19 @@
   }
   function renderTrash() {
     if (!S.trash) return;
-    const terms = searchableName($("trash-search").value).trim().split(/\s+/).filter(Boolean);
-    trashMatches = (trashLoaded ? trashItems : []).filter(entry => {
-      const path = searchableName(entry.path);
+    const items = trashLoaded ? trashItems : [];
+    const failed = items.filter(entry => entry.restoreError);
+    if (!failed.length) reviewingRestores = false;
+    const terms = searchableName(trashSearch).trim().split(/\s+/).filter(Boolean);
+    trashMatches = (reviewingRestores ? failed : items.filter(entry => {
+      const path = searchableName("/" + entry.path);
       return terms.every(term => path.includes(term));
-    }).sort((a, b) => compareFiles(a, b, trashSort, trashDesc));
+    })).sort((a, b) => compareFiles(a, b, trashSort, trashDesc));
+    const visible = trashMatches.slice(0, trashLimit);
+    const hiddenFailures = failed.length && visible.filter(entry => entry.restoreError).length < failed.length;
+    reviewActions.hidden = !reviewingRestores && !hiddenFailures;
+    const returnLabel = terms.length ? "返回搜索结果" : "显示全部文件";
+    reviewButton.textContent = localized(reviewingRestores ? returnLabel : "查看未恢复项");
     const list = $("trash-list");
     list.className = "files layout-" + trashLayout;
     const layout = $("trash-layout"), next = trashLayout === "list" ? "grid" : "list";
@@ -5875,10 +6394,9 @@
     $("trash-sort").value = trashSort;
     $("trash-sort-direction").style.transform = trashDesc ? "" : "rotate(180deg)";
     $("trash-sort-direction").setAttribute("aria-description", sortDirectionLabel(trashDesc));
-    $("trash-headings").hidden = trashLayout !== "list";
     updateSortHeadings($("trash-headings"), trashSort, trashDesc);
     const fragment = document.createDocumentFragment();
-    for (const entry of trashMatches.slice(0, trashLimit)) fragment.append(trashCard(entry));
+    for (const entry of visible) fragment.append(trashCard(entry));
     if (trashLoaded && !trashMatches.length) {
       const empty = el("div", "trash-empty-state");
       empty.append(icon("folder"), el("h2", "", trashItems.length ? "没有找到匹配的文件" : "回收站是空的"));
@@ -5895,6 +6413,18 @@
       const key = "原位置已有同名项目。恢复的项目可以另存为带编号的名称。";
       entry.restoreError = translation[key] || key;
     } else entry.restoreError = error.message;
+  }
+  function refreshAfterRestore(restored) {
+    // Only a confirmed destination can replace old picks. A numbered copy leaves the original intact.
+    const paths = new Set(), albums = new Map();
+    for (const [path, isDir] of restored) {
+      if (!path) continue;
+      paths.add(path);
+      if (isDir) albums.set(path, null);
+    }
+    unselectPaths(paths);
+    const activeAlbumChanged = albums.size > 0 && relocateAlbumPicks(albums);
+    run(() => refresh({ activeAlbumChanged }));
   }
   async function reconcileTrashItem(entry, visit) {
     await loadTrash(visit);
@@ -5950,10 +6480,13 @@
         }
         return;
       }
-      run(refresh);
+      refreshAfterRestore([[result.path, entry.is_dir]]);
       if (visit !== trashVisit) return;
       const receipt = $("trash-receipt");
-      receipt.textContent = (translation["已恢复至 /{path}"] || "已恢复至 /{path}").replace("{path}", () => result.path);
+      const message = (translation["已恢复至 /{path}"] || "已恢复至 /{path}").replace("{path}", () => result.path);
+      const link = albumResultLink(entry.is_dir ? result.path : parentOf(result.path));
+      link.className = "button";
+      receipt.replaceChildren(el("span", "", message), " ", link);
       receipt.hidden = false;
       await loadTrash(visit);
     }));
@@ -5968,7 +6501,7 @@
         throw error;
       }
       await loadTrash(visit);
-    }), "button danger");
+    }), "button danger-text");
     const actions = el("div", "trash-actions");
     restore.setAttribute("aria-describedby", originalPath.id + " " + restoreNote.id);
     remove.setAttribute("aria-describedby", originalPath.id);
@@ -6096,6 +6629,7 @@
       }
       // A separately recycled child can only return after its parent directory exists.
       if (restore) entries.sort((a, b) => a.path.split("/").length - b.path.split("/").length);
+      const restored = [];
       let completed = 0, firstFailure = "";
       let offset = 0, batchSize = 100;
       while (offset < entries.length) {
@@ -6106,6 +6640,7 @@
             const result = results?.[entry.id];
             if (typeof result?.success !== "boolean") throw new Error(localized("无法确认全部操作结果。"));
             if (result.success) {
+              if (restore) restored.push([result.path, entry.is_dir]);
               selectedTrashIDs.delete(entry.id);
               completed++;
             } else {
@@ -6125,7 +6660,7 @@
           break;
         }
       }
-      if (restore) run(refresh);
+      if (restore) refreshAfterRestore(restored);
       if (visit !== trashVisit) return;
       const key = restore ? "已恢复 {n} 项" : "已永久删除 {n} 项";
       let message = (translation[key] || key).replace("{n}", completed);
@@ -6139,8 +6674,7 @@
       await loadTrash(visit);
     });
   }
-  function trashKeydown(event, typing) {
-    if (typing || trashBusy) return;
+  function trashKeydown(event) {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       event.preventDefault();
       selectVisibleTrash(true);
@@ -6148,9 +6682,6 @@
     else if (event.key === "Delete" && selectedTrashIDs.size) {
       event.preventDefault();
       run(() => actOnTrashSelection("trash_delete"));
-    } else if (event.key === "/") {
-      event.preventDefault();
-      $("trash-search").focus();
     }
   }
   async function about() {
@@ -6167,7 +6698,7 @@
         const shortcuts = el("ul");
         [
           ["/", "搜索当前目录"],
-          ["Ctrl / ⌘ + A", "选择全部文件"],
+          ["Ctrl / ⌘ + A", !S.trash && S.searchSubalbums && S.search.trim() ? "全选当前相册的匹配项" : "全选当前结果"],
           ["Esc", "关闭预览或取消选择"],
           ["← / →", "浏览上一个 / 下一个"],
           ["空格", "播放 / 暂停幻灯片"],
@@ -6199,8 +6730,8 @@
     const openMagnetDownloads = C.magnet_download_enabled === true && can("upload") && setupMagnetDownloads();
     if (openMagnetDownloads) $("magnet-activity").onclick = () => run(openMagnetDownloads);
     $("session-user").textContent = C.is_logged_in
-      ? C.username || "已登录"
-      : "访客";
+      ? C.username || localized("已登录")
+      : localized("访客");
     $("session-link").textContent = C.is_logged_in ? "退出" : "登录";
     $("session-link").href = C.is_logged_in ? "/logout" : "/?login=1";
     if (C.is_logged_in)
@@ -6223,14 +6754,23 @@
     $("storage-button").hidden = !C.deployment_admin;
     loadAcknowledgments();
     updateResumeHint();
-    if(C.resumable_uploads && (resumeRecords().length || pendingAcknowledgments.size)) $("upload-panel").hidden=false;
+    if (!$("resume-hint").hidden) {
+      updateUploadSummary();
+      $("upload-panel").hidden = false;
+    }
     void flushAcknowledgments();
     window.addEventListener("online", () => { void flushAcknowledgments(); });
     $("trash-button").onclick=()=>run(openTrash);
     $("storage-button").onclick=()=>run(showStorage);
     $("trash-refresh").onclick=()=>run(()=>runTrashAction(loadTrash));
     $("trash-empty").onclick=()=>run(emptyTrash);
-    $("trash-search").oninput = () => { trashLimit = 100; renderTrash(); };
+    bindSearch($("trash-search"), query => {
+      if (query === trashSearch) return;
+      reviewingRestores = false;
+      trashSearch = query;
+      trashLimit = 100;
+      renderTrash();
+    });
     $("trash-layout").onclick = () => {
       trashLayout = trashLayout === "list" ? "grid" : "list";
       renderTrash();
@@ -6292,8 +6832,9 @@
     for (const button of document.querySelectorAll(".search-clear")) {
       button.onclick = () => clearSearch($(button.getAttribute("aria-controls")));
     }
-    $("search").addEventListener("input", (e) => {
-      S.search = e.target.value;
+    bindSearch($("search"), query => {
+      if (query === S.search) return;
+      S.search = query;
       scheduleSubalbumSearch();
       render();
     });
@@ -6302,7 +6843,7 @@
       scheduleSubalbumSearch();
       render();
     };
-    $("retry-subalbum-search").onclick = () => scheduleSubalbumSearch();
+    $("retry-subalbum-search").onclick = () => scheduleSubalbumSearch(subalbumRequest?.restoreTop);
     $("jump-subalbums").onclick = () => {
       $("subalbum-heading").scrollIntoView({ block: "start" });
       $("subalbum-heading").focus({ preventScroll: true });
@@ -6323,7 +6864,13 @@
       $("photos-only").focus({ preventScroll: true });
     };
     $("sort").onchange = (e) => setSort(e.target.value, S.desc);
-    $("sort-direction").onclick = () => setSort(S.sort, !S.desc);
+    $("sort-direction").onclick = () => {
+      if (S.sort !== "random") return setSort(S.sort, !S.desc);
+      shuffleSeed = Math.floor(Math.random() * 2 ** 32);
+      for (const file of S.files) S.random.set(file.path, shuffleRank(file.basename));
+      history.replaceState({ ...history.state, shuffleSeed, view: currentDirectoryView() }, "");
+      render();
+    };
     for (const button of $("list-heading").querySelectorAll("button[data-sort]")) {
       button.onclick = () => setSort(button.dataset.sort, button.dataset.sort === S.sort && !S.desc);
     }
@@ -6387,7 +6934,7 @@
             icon: "folder",
             fn: () => $("folder-input").click(),
           },
-          can("upload") && (S.uploadQueue.length || !$("resume-hint").hidden) && {
+          can("upload") && hasUploadQueue() && {
             label: "查看上传队列",
             icon: "list",
             fn: showUploadQueue,
@@ -6400,6 +6947,8 @@
           (can("tasks") || C.clean_cache_allow_manual) && {
             label: "清理缓存",
             icon: "refresh",
+            className: "clean-cache",
+            disabled: $("settings-cache").hasAttribute("aria-busy"),
             fn: cleanCache,
           },
         ],
@@ -6422,21 +6971,31 @@
       }
     };
     $("viewer-close").onclick = () => run(closeViewer);
-    $("viewer-select").onclick = () => toggleSelection(S.viewer.file);
+    // A tap or Space activates on release. Keep the same photo under the button.
+    const pickPhoto = $("viewer-select");
+    pickPhoto.onpointerdown = e => { if (e.button === 0) pauseSlideshow(S.viewer); };
+    pickPhoto.onkeydown = e => { if (e.key === " ") pauseSlideshow(S.viewer); };
+    pickPhoto.onclick = () => {
+      pauseSlideshow(S.viewer);
+      toggleSelection(S.viewer.file);
+    };
     $("viewer-prev").onclick = () => run(() => stepViewer(-1));
     $("viewer-next").onclick = () => run(() => stepViewer(1));
     $("viewer").addEventListener("cancel", (e) => {
       e.preventDefault();
       run(closeViewer);
     });
-    $("file-input").onchange = (e) => {
-      queueFiles([...e.target.files]);
-      e.target.value = "";
-    };
-    $("folder-input").onchange = (e) => {
-      queueFiles([...e.target.files]);
-      e.target.value = "";
-    };
+    for (const input of [$("file-input"), $("folder-input")]) {
+      // The active album can change while the picker is open.
+      let destination;
+      input.onclick = () => { destination = S.dir; };
+      input.oncancel = () => { destination = undefined; };
+      input.onchange = () => {
+        queueFiles([...input.files], destination);
+        destination = undefined;
+        input.value = "";
+      };
+    }
     $("upload-pause").onclick = () => {
       S.uploadPaused = !S.uploadPaused;
       if(S.uploadPaused) S.uploadQueue.filter(q=>q.resumable && q.status==="uploading").forEach(q=>{
@@ -6445,9 +7004,14 @@
       $("upload-pause").textContent = S.uploadPaused ? "继续" : "暂停";
       if (!S.uploadPaused) run(processUploads);
     };
-    $("upload-close").onclick = () => {
-      cancelResultPreview();
-      $("upload-panel").hidden = true;
+    $("upload-close").onclick = closeUploadQueue;
+    $("upload-panel").onkeydown = (e) => {
+      // Queue controls must not trigger file shortcuts in the album or trash.
+      e.stopPropagation();
+      if (e.key === "Escape" && !e.isComposing) {
+        e.preventDefault();
+        closeUploadQueue();
+      }
     };
     $("upload-retry").onclick = () => {
       // Only a retry of an upload may resume the queue.
@@ -6490,17 +7054,23 @@
     $("settings-add-user").onclick = () => run(addUser);
     $("settings-rename-user").onclick = () => run(renameUser);
     $("settings-delete-user").onclick = () => run(removeUser);
+    $("settings-editor").oninput = () => {
+      if (S.settingsSaving) return;
+      $("settings-save").disabled = !settingsDirty();
+      if (!$("settings-cache").hasAttribute("aria-busy") || $("settings-message").classList.contains("error"))
+        setSettingsMessage("");
+    };
     $("settings-save").onclick = () =>
       run(async () => {
         try {
           await saveSettings();
         } catch (e) {
-          $("settings-message").textContent = e.message;
+          setSettingsMessage(e.message, true);
           throw e;
         }
       });
     $("settings-diagnostics").onclick = () => run(showDiagnostics);
-    $("settings-cache").onclick = () => run(cleanCache);
+    $("settings-cache").onclick = cleanCache;
     document.addEventListener("pointerdown", (e) => {
       if (
         menuState &&
@@ -6514,6 +7084,7 @@
       scheduleRender();
     });
     window.addEventListener("scroll", () => {
+      stopVideoPreview();
       // Scrolling a trigger into view can dispatch its scroll event after the click.
       if (menuState && (menuState.x !== window.scrollX || menuState.y !== window.scrollY)) hideMenu();
       scheduleViewport();
@@ -6521,7 +7092,7 @@
     const selectionBars = [...document.querySelectorAll(".selection-toolbar")];
     const measureSelection = new ResizeObserver(() => {
       const height = Math.max(...selectionBars.map(bar => bar.offsetHeight));
-      document.body.style.setProperty("--selection-toolbar-height", height + "px");
+      document.documentElement.style.setProperty("--selection-toolbar-height", height + "px");
     });
     selectionBars.forEach(bar => measureSelection.observe(bar, { box: "border-box" }));
     let observedWidth = $("files").clientWidth;
@@ -6590,12 +7161,17 @@
         clearSearch(e.target);
         return;
       }
-      if (S.trash) return trashKeydown(e, typing);
-      if (typing) return;
+      if (typing || (S.trash && trashBusy)) return;
       if (e.key === "/") {
+        if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
         e.preventDefault();
-        $("search").focus();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        const search = $(S.trash ? "trash-search" : "search");
+        search.focus();
+        search.select();
+        return;
+      }
+      if (S.trash) return trashKeydown(e);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
         e.preventDefault();
         selectVisibleFiles();
       } else if (e.key === "Escape") {
@@ -6609,22 +7185,24 @@
       }
     });
     const canDropFiles = () => !S.trash && can("upload") && !document.querySelector("dialog[open]");
+    const hasDraggedFiles = (e) => [...e.dataTransfer.types].includes("Files");
     let dragDepth = 0;
     document.addEventListener("dragenter", (e) => {
-      if ([...e.dataTransfer.types].includes("Files")) {
+      if (hasDraggedFiles(e)) {
         e.preventDefault();
         dragDepth++;
         if (canDropFiles()) $("drop-overlay").hidden = false;
       }
     });
     document.addEventListener("dragover", (e) => {
-      if ([...e.dataTransfer.types].includes("Files")) e.preventDefault();
+      if (hasDraggedFiles(e)) e.preventDefault();
     });
     document.addEventListener("dragleave", () => {
       dragDepth = Math.max(0, dragDepth - 1);
       if (!dragDepth) $("drop-overlay").hidden = true;
     });
     document.addEventListener("drop", (e) => {
+      if (!hasDraggedFiles(e)) return;
       e.preventDefault();
       dragDepth = 0;
       $("drop-overlay").hidden = true;
@@ -6727,9 +7305,9 @@
         if (preview) history.pushState({ dir, preview }, "", link);
         else toast("照片不存在或无权查看", true);
       }
-    } else if (sharedAlbum && C.query_path_invalid) {
+    } else if (C.query_path_invalid && (sharedAlbum || query.has("dir"))) {
       history.replaceState({ dir }, "", albumURL(dir));
-      toast("相册不存在或无权查看", true);
+      if (sharedAlbum) toast("相册不存在或无权查看", true);
     } else if (history.state?.dir !== dir) history.replaceState({ dir }, "");
     initialAlbumLoad = navigate(dir, false);
     await Promise.all([initialAlbumLoad, loadTree()]);

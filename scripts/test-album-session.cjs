@@ -38,7 +38,15 @@ module.exports = async function testAlbumSession({ browser, base, data, password
     await album.goto(base + "/?dir=" + encodeURIComponent(dir));
     await login(album, "browser-test");
     await ready("旧账户.png");
-    await loginTab.goto(base);
+    await loginTab.goto(base + "/?dir=" + encodeURIComponent("已删除的相册"));
+    const missingFolder = loginTab.getByText("请求的目录不存在，已返回文件空间", { exact: true });
+    await missingFolder.waitFor();
+    assert.equal(loginTab.url(), base + "/?dir=");
+    await loginTab.reload();
+    await loginTab.getByRole("article", { name: dir, exact: true }).waitFor();
+    assert.equal(await loginTab.evaluate(() => globalThis.__GALLERY__.query_path_invalid), false);
+    assert.equal(await missingFolder.count(), 0);
+    record("a missing folder link falls back to the root URL without repeating its warning on reload");
     const recycle = await context.newPage();
     const removed = "重新登录后恢复.txt";
     await fs.writeFile(path.join(data, removed), "restore once");

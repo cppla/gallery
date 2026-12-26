@@ -120,6 +120,7 @@ async function makeData(folder) {
   }
   const image = spawnSync("python3", ["-c", "import runpy,sys; sys.stdout.buffer.write(runpy.run_path('scripts/test-deployment.py')['png']())"], { maxBuffer: 1 << 20 });
   assert.equal(image.status, 0, image.stderr?.toString());
+  await fs.writeFile(path.join(data, "__proto__", "preview-全部文件.png"), image.stdout);
   for (const [dir, count] of [["big", 4], ["thumbs", 16], ["cancel-thumbs", 16]]) {
     for (let i = 0; i < count; i++) await fs.writeFile(path.join(data, dir, `image-${String(i).padStart(2, "0")}.png`), image.stdout);
   }
@@ -259,7 +260,11 @@ async function startService(folder, data, executable) {
   const state = path.join(folder, "state"); await fs.mkdir(state);
   const port = await freePort(), password = crypto.randomBytes(24).toString("hex");
   const config = path.join(folder, "config.json"), logPath = path.join(folder, "service.log");
-  await fs.writeFile(config, JSON.stringify({ root: data, state_dir: state, listen: `127.0.0.1:${port}`, username: "browse-test", password, allow_all: true, layout: "grid", lang_default: "zh", folder_preview_image: false }), { mode: 0o600 });
+  await fs.writeFile(config, JSON.stringify({
+    root: data, state_dir: state, listen: `127.0.0.1:${port}`, username: "browse-test", password,
+    allow_all: true, layout: "grid", lang_default: "zh", folder_preview_image: false,
+    users: { "cover-test": { password, root: "__proto__", folder_preview_image: true } },
+  }), { mode: 0o600 });
   const log = await fs.open(logPath, "w"), env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith("GALLERY_")) delete env[key];
   const processHandle = spawn(executable, ["-config", config], { env, stdio: ["ignore", log.fd, log.fd] });
@@ -336,6 +341,10 @@ async function checkMobileLayouts(page) {
         await button.click();
         assert.equal(await page.locator("#sort").inputValue(), key);
         assert.equal(await button.getAttribute("data-direction"), "asc");
+        const visibleField = ["date", "type"].includes(key) ? key : "size";
+        const row = page.locator("#files .file-card").first();
+        for (const field of ["date", "type", "size"])
+          assert.equal(await row.locator(".file-" + field).isVisible(), field === visibleField);
       }
     }
     record("both 320px list layouts expose all four sortable headings with 44px touch targets");
@@ -445,6 +454,45 @@ async function checkPictureLayouts(page, proxy) {
   } finally { await page.setViewportSize(original); await top(page); }
 }
 
+async function checkNarrowRows(browser, context, proxy) {
+  const page = await browser.newPage({
+    storageState: await context.storageState(), viewport: { width: 320, height: 720 }, isMobile: true, hasTouch: true,
+  });
+  try {
+    await page.goto(proxy.base + "/?dir=pictures");
+    await page.locator("#files.virtual-files article").first().waitFor();
+    await selectLayout(page, "横向瀑布流");
+    await settleVisiblePictures(page);
+    await visibleGeometry(page, "320px picture rows");
+    const portrait = card(page, "picture-000.png");
+    // Tap inside the 44px hit areas, where adjacent controls used to overlap
+    // after the wide photo following this portrait acquired its real dimensions.
+    const box = await portrait.boundingBox();
+    await page.touchscreen.tap(box.x + 40, box.y + 20);
+    assert.ok(await portrait.getByRole("checkbox").isChecked());
+    assert.ok(await page.locator("#context-menu").isHidden());
+    const selected = await portrait.boundingBox();
+    await page.touchscreen.tap(selected.x + selected.width - 40, selected.y + 20);
+    assert.ok(await page.locator("#context-menu").isVisible());
+    assert.ok(await portrait.getByRole("checkbox").isChecked());
+    record("320px photo rows keep checkbox and menu taps separate after thumbnails resize");
+
+    await page.goto(proxy.base);
+    await card(page, "big").waitFor();
+    await page.locator("#create-button").tap();
+    await page.getByRole("menuitem", { name: "新建文件夹", exact: true }).tap();
+    await page.locator("#dialog-content input").fill("侧栏测试");
+    await page.locator("#dialog-submit").tap();
+    const link = page.locator("#toast-region .toast-link");
+    await link.waitFor();
+    await page.locator("#sidebar-toggle").tap();
+    assert.ok(await link.isHidden(), "a clickable receipt cannot cover the open sidebar");
+    await page.keyboard.press("Escape");
+    await link.waitFor();
+    record("closing the phone sidebar restores the album link without covering navigation");
+  } finally { await page.close(); }
+}
+
 async function checkSelection(page) {
   await page.locator("#search").fill("file-1499.txt");
   await until(async () => (await page.locator("#files .file-card").count()) === 1, "search finds offscreen entry");
@@ -529,6 +577,9 @@ async function checkLegalNames(page, proxy) {
   for (const name of ["__proto__", "constructor", "中文文件.txt"]) assert.equal(await card(page, name).count(), 1);
   await openFolder(page, "__proto__");
   for (const name of ["__proto__", "constructor", "中文文件.txt"]) assert.equal(await card(page, name).count(), 1);
+  await selectLayout(page, "网格");
+  assert.equal(await card(page, "全部文件").locator("img").count(), 0, "disabled folder previews also hide explicit covers");
+  await selectLayout(page, "列表");
   await home(page);
   await openFolder(page, "__proto__");
   for (const name of ["__proto__", "constructor", "中文文件.txt"]) assert.equal(await card(page, name).count(), 1);
@@ -550,10 +601,18 @@ async function checkLegalNames(page, proxy) {
   assert.equal(await page.locator("#search").inputValue(), "take");
   assert.deepEqual(await names.allTextContents(), [...ascending].reverse());
   assert.equal(await page.locator("#footer-count").innerText(), "3 of 9 matched");
-  assert.match(await page.locator("#folder-summary").innerText(), /^1 folder · 8 files · /);
+  assert.match(await page.locator("#folder-summary").innerText(), /^1 folder · 8 files · .* · 3 of 9 matched$/);
+  const filtered = page.locator("#files .file-card");
+  await filtered.first().focus();
+  for (const [key, index] of [["ArrowDown", 1], ["End", 2], ["ArrowUp", 1], ["Home", 0]]) {
+    await page.keyboard.press(key);
+    assert.ok(await filtered.nth(index).evaluate(el => el === document.activeElement));
+  }
   assert.equal(await page.getByRole("button", { name: "Reverse sort order", exact: true }).getAttribute("aria-description"), "Descending");
   await page.locator("#search").fill("");
   await card(page, "排序").waitFor();
+  assert.equal(await card(page, "排序").locator(".file-name").getAttribute("title"), "排序");
+  assert.equal(await page.locator('.tree-row[data-path="__proto__/全部文件"] .tree-name').getAttribute("title"), "全部文件");
   assert.equal(await card(page, "Sort").count(), 1);
   assert.equal(await card(page, "排序").locator(".file-type").innerText(), "File");
   assert.equal(await card(page, "take1.txt").locator(".file-type").innerText(), "TXT");
@@ -562,6 +621,7 @@ async function checkLegalNames(page, proxy) {
   assert.equal(await page.title(), "全部文件 · Gallery");
   await openFolder(page, "empty");
   assert.equal(await page.locator("#empty-state h2").innerText(), "This folder is empty");
+  assert.ok(await page.locator("#list-heading").isHidden());
   assert.equal(await page.locator("#folder-summary").innerText(), "0 folders · 0 files · 0 B");
   assert.equal(await page.locator("#footer-count").innerText(), "0 items");
   const viewport = page.viewportSize();
@@ -592,6 +652,21 @@ async function checkLegalNames(page, proxy) {
   await page.locator("#language-select").selectOption("zh");
   await page.getByRole("combobox", { name: "排序", exact: true }).waitFor();
   record("switching the interface language preserves the filtered order and localizes file categories while keeping literal filenames and extensions");
+}
+
+async function checkFolderCover(browser, service) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(service.proxy.base);
+    await page.getByLabel("用户名", { exact: true }).fill("cover-test");
+    await page.getByLabel("密码", { exact: true }).fill(service.password);
+    await page.getByRole("button", { name: "登录", exact: true }).click();
+    const cover = card(page, "全部文件").locator("img[data-ready]");
+    await cover.waitFor();
+    assert.equal(await cover.evaluate(img => new URL(img.src).searchParams.get("file")), "preview-全部文件.png");
+    assert.equal(await card(page, "preview-全部文件.png").count(), 0);
+    record("a scoped account sees its explicit folder cover without exposing the cover as another card");
+  } finally { await page.close(); }
 }
 
 async function checkStream(page, proxy) {
@@ -698,11 +773,41 @@ async function checkThumbnails(page, proxy) {
     assert.ok(retryDelay >= 850, `Retry-After is observed, actual wait ${retryDelay} ms`);
     assert.ok(responses.some((response) => response.file === "thumbs/image-00.png" && response.status === 200));
     record("thumbnail requests have at most four in flight, honor Retry-After, stop at three attempts and do not retry 403");
+    await top(page);
+    const photo = card(page, "image-00.png"), more = photo.locator(".file-menu-button");
+    await photo.hover();
+    await more.click();
+    await page.getByRole("menuitem", { name: "预览", exact: true }).hover();
+    assert.equal(await more.evaluate(button => getComputedStyle(button).opacity), "1");
+    await page.keyboard.press("Escape");
+    assert.equal(await more.getAttribute("aria-expanded"), "false");
+    const layout = page.locator("#layout-button");
+    await layout.press("Enter");
+    assert.equal(await page.locator('#context-menu [aria-current="true"]:focus').innerText(), "网格");
+    await page.keyboard.press("Enter");
+    assert.ok(await layout.evaluate(button => button === document.activeElement));
+    assert.ok(await page.locator("#files.layout-grid").isVisible());
+    await layout.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    assert.equal(await page.locator("#context-menu button:focus").innerText(), "方块");
+    await page.keyboard.press("Escape");
+    assert.ok(await layout.evaluate(button => button === document.activeElement));
+    record("open grid menus keep their trigger visible and Enter confirms the current layout");
+    const image = await photo.locator("img[data-ready]").elementHandle(), requestCount = events.length;
+    for (const label of ["纵向瀑布流", "缩略列表", "网格"]) {
+      await selectLayout(page, label);
+      assert.ok(await image.evaluate(img => img.isConnected && img.complete && img.naturalWidth > 0 && !img.hidden));
+    }
+    assert.equal(events.length, requestCount, "changing thumbnail layouts reuses decoded images");
+    await image.dispose();
     await home(page);
     const gate = proxy.armImages("cancel-thumbs", true);
     await openFolder(page, "cancel-thumbs");
     await until(() => gate.held.length >= 4, "four thumbnail requests are held");
     assert.equal(gate.held.length, 4);
+    await selectLayout(page, "横向瀑布流");
+    assert.equal(gate.cancelled, 0, "switching thumbnail layouts keeps pending requests alive");
+    record("changing thumbnail layouts keeps decoded images and pending requests");
     await home(page);
     await until(() => gate.cancelled === gate.held.length, "navigation cancels in-flight thumbnail fetches");
     await delay(250);
@@ -733,6 +838,13 @@ async function checkStreamingCards(page, proxy) {
     await initial.dispose();
 
     const first = await card(page, "picture-000.png").elementHandle();
+    await selectLayout(page, "缩略列表");
+    const rowHeight = await first.evaluate(el => el.isConnected && el.clientHeight);
+    assert.ok(rowHeight && await first.evaluate(el => el.querySelector(".file-preview").clientHeight <= el.clientHeight),
+      "the same virtual card now has a preview that fits inside a thumbnail row");
+    await selectLayout(page, "网格");
+    assert.ok(await first.evaluate((el, height) => el.isConnected && el.querySelector(".file-preview").clientHeight > height, rowHeight),
+      "returning to the virtual grid restores full-size previews");
     await page.locator("#search").fill("picture-00");
     await page.locator("#files:not(.virtual-files) article").first().waitFor();
     assert.ok(await first.evaluate(el => el.isConnected && !el.style.width && !el.style.top),
@@ -864,11 +976,13 @@ async function runVersion(browser, temp, data, executable, label, strict) {
       await checkSelection(page);
       await checkMetadata(page, service.proxy);
       await checkLegalNames(page, service.proxy);
+      await checkFolderCover(browser, service);
       metrics.stream_observation = await checkStream(page, service.proxy);
       await checkSharedPhotoStream(page, service.proxy);
       metrics.thumbnail_observation = await checkThumbnails(page, service.proxy);
       await checkStreamingCards(page, service.proxy);
       metrics.picture_layouts = await checkPictureLayouts(page, service.proxy);
+      await checkNarrowRows(browser, context, service.proxy);
       await checkIdleRecovery(browser, context, service.proxy);
       await checkPhotoCancellation(browser, context, service.proxy, data);
       if (args.includes("--webkit")) {

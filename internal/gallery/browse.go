@@ -289,7 +289,9 @@ func (s *Server) fileData(r *http.Request, name string, st fs.FileInfo, loadMeta
 				}
 			}
 		}
-	} else if state(r) != nil && s.allowed(r, "delete") {
+	} else if state(r) != nil && (s.allowed(r, "delete") || (!st.IsDir() && videoFormats[ext] != "" && s.allowed(r, "file"))) {
+		// Playback position also belongs to a specific version of a video,
+		// including for viewers without permission to delete it.
 		if version := entryVersion(s.fs(r).Name(), name, st); version != "" {
 			item["entry_version"] = version
 		}

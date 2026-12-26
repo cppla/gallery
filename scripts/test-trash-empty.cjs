@@ -201,13 +201,32 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   const list=trash.locator('#trash-list');
   const wasGrid=await list.evaluate(el=>el.classList.contains('layout-grid'));
   if(wasGrid)await trash.locator('#trash-layout').click();
+  const search=trash.locator('#trash-search'), headings=trash.locator('#trash-headings');
+  const byName=headings.locator('[data-sort="name"]');
+  await byName.click();
+  assert.equal(await byName.getAttribute('data-direction'),'asc');
+  await search.fill('不存在的来源');
+  assert.equal(await list.locator('.trash-empty-state h2').innerText(),'没有找到匹配的文件');
+  assert.equal(await headings.isHidden(),true);
+  for(const [query,expected] of [['/'+paths[0],paths[0]],[paths[1],paths[1]]]) {
+    await search.fill(query);
+    assert.deepEqual(await list.locator('.trash-path').allTextContents(),[expected]);
+    assert.equal(await byName.isVisible(),true);
+    assert.equal(await byName.getAttribute('data-direction'),'asc');
+  }
+  await search.fill('');
+  await trash.locator('#trash-layout').click();
+  assert.equal(await list.evaluate(el=>el.classList.contains('layout-grid')),true);
+  assert.equal(await headings.isHidden(),true);
+  await trash.locator('#trash-layout').click();
+  assert.equal(await byName.isVisible(),true);
+  record('recycle bin search accepts both original path forms and restores sorted headings only for nonempty lists');
   await page.setViewportSize({width:320,height:720});
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('#main')).marginLeft==='0px');
   const entry=trash.getByRole('article',{name:note,exact:true}).filter({hasText:paths[0]});
   assert.ok((await entry.locator('.file-details').boundingBox()).width>=100);
   assert.ok(await entry.evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.setViewportSize({width:1440,height:1000});
-  if(wasGrid)await trash.locator('#trash-layout').click();
   record('long extensions leave room for the original path in a 320px recycle bin list');
   await fs.writeFile(path.join(data,paths[1]),'live replacement');
   await checkbox(paths[0]).check();
@@ -215,33 +234,49 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   await checkbox(paths[2]).check();
   const toolbar=trash.locator('#trash-selection-toolbar');
   const selectedIDs=await trash.locator('.trash-entry input:checked').evaluateAll(nodes=>nodes.map(node=>node.dataset.trashId).sort());
+  await search.fill('来源甲');
   const restores=[];
   const countRestore=request=>{if(new URL(request.url()).pathname==='/api/trash_restore')restores.push(request.postDataJSON());};
   page.on('request',countRestore);
   try {
     await toolbar.getByRole('button',{name:'恢复所选',exact:true}).click();
-    await until(async()=>await trash.locator('.trash-entry').count()===1&&await refresh.isEnabled(),'selected files and folders restored');
+    await until(async()=>await trash.locator('.trash-entry').count()===0&&await refresh.isEnabled(),'selected files and folders restored');
   } finally {
     page.off('request',countRestore);
   }
   assert.equal(restores.length,1);
   assert.deepEqual(restores[0].ids.sort(),selectedIDs);
+  const review=trash.getByRole('button',{name:'查看未恢复项',exact:true});
+  await review.click();
+  assert.equal(await search.inputValue(),'来源甲');
   assert.deepEqual(await trash.locator('.trash-path').allTextContents(),[paths[1]]);
   assert.equal(await fs.readFile(path.join(data,paths[0]),'utf8'),'notes 0');
   assert.equal(await fs.readFile(nested,'utf8'),'original album contents');
   assert.equal(await checkbox(paths[1]).isChecked(),true);
-  await trash.getByRole('button',{name:'保留两份并恢复',exact:true}).waitFor();
+  const keepBoth=trash.getByRole('button',{name:'保留两份并恢复',exact:true});
+  assert.equal(await keepBoth.evaluate(button=>button===document.activeElement),true);
+  await trash.getByRole('button',{name:'返回搜索结果',exact:true}).click();
+  assert.equal(await search.inputValue(),'来源甲');
+  assert.equal(await list.locator('.trash-entry').count(),0);
+  await review.click();
   await refresh.click();
-  await trash.getByRole('button',{name:'保留两份并恢复',exact:true}).waitFor();
+  await keepBoth.waitFor();
+  await search.fill('');
+  assert.equal(await review.isHidden(),true);
+  assert.equal(await checkbox(paths[1]).isChecked(),true);
+  record('hidden restore failures are reachable without losing the search or the selected item');
   assert.equal(await fs.readFile(path.join(data,paths[1]),'utf8'),'live replacement');
   await page.route('**/api/trash_list',route=>route.fulfill({status:503,json:{error:'Controlled refresh failure'}}),{times:1});
   await refresh.click();
   await until(async()=>await toolbar.isHidden()&&await refresh.isEnabled(),'failed listing hides unavailable actions');
+  assert.equal(await headings.isHidden(),true);
   await refresh.press('Delete');
   assert.equal(await page.locator('#form-dialog[open]').count(),0);
   assert.equal(await trash.locator('#trash-empty').isDisabled(),true);
   await refresh.click();
   await checkbox(paths[1]).waitFor();
+  assert.equal(await byName.isVisible(),true);
+  assert.equal(await byName.getAttribute('data-direction'),'asc');
   assert.equal(await checkbox(paths[1]).isChecked(),true);
   assert.equal(await trash.getByRole('button',{name:'保留两份并恢复',exact:true}).isVisible(),true);
   record('batch restore returns the file and folder while retaining a conflicting selection and its live replacement');
@@ -265,7 +300,6 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   record('a changed library clears the recycle bin and its selection and offers to reopen the current account');
 
   await recycle([items[0],items[2]]);
-  const search=trash.locator('#trash-search');
   const selectedPaths=paths.slice(0,2).sort();
   await search.fill('来源');
   assert.deepEqual((await trash.locator('.trash-path').allTextContents()).sort(),selectedPaths);
@@ -349,6 +383,9 @@ async function testSelectedTrashItems({page,data,api,record,until,trash,refresh}
   assert.equal((await api('trash_restore',{id:remaining[0].id})).status,200);
   await restore.click();
   await until(async()=>await trash.locator('.trash-entry').count()===0&&await refresh.isEnabled(),'stale restore refresh');
+  assert.equal(await list.locator('.trash-empty-state h2').innerText(),'回收站是空的');
+  assert.equal(await headings.isHidden(),true);
+  if(wasGrid)await trash.locator('#trash-layout').click();
   assert.equal(await fs.readFile(nested,'utf8'),'original album contents');
   record('restoring a record already consumed by another client refreshes the stale card');
 

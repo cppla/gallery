@@ -43,12 +43,14 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
 
     await page.goto(base + "/?dir=" + encodeURIComponent(dir));
     const isClip = url => url.pathname === "/api/file" &&
-      url.searchParams.get("file") === dir + "/" + name && !url.searchParams.has("video_thumb");
+      url.searchParams.get("file") === dir + "/" + name &&
+      !url.searchParams.has("video_thumb") && !url.searchParams.has("video_preview");
     const card = page.getByRole("article", { name, exact: true });
     const cover = card.locator(".file-preview img[data-ready]");
     await cover.waitFor();
     const coverURL = await cover.evaluate(img => img.currentSrc);
-    let release;
+    const playerVersion = () => player.evaluate(m => new URL(m.src).searchParams.get("v"));
+    let release, version;
     const hold = new Promise(resolve => { release = resolve; });
     await page.route(isClip, async route => {
       if (new URL(route.request().url()).searchParams.has("retry")) return route.continue();
@@ -58,6 +60,9 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
     try {
       await card.tap();
       await player.waitFor();
+      version = await playerVersion();
+      assert.ok(version, "the player identifies the video version before retrying");
+      assert.equal(await player.evaluate(m => document.activeElement === m), false, "a tap leaves native player focus alone");
       assert.ok(coverURL && await player.getAttribute("poster") === coverURL, "show the open clip's decoded album cover");
       assert.equal(await page.locator("#viewer-status").innerText(), "正在加载视频…");
     } finally { release(); }
@@ -65,6 +70,7 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
     assert.notEqual(await page.locator("#viewer-status").innerText(), "正在加载视频…");
     await page.getByRole("button", { name: "重新加载视频" }).tap();
     await metadata();
+    assert.equal(await playerVersion(), version, "a failed load retries the same video version");
     assert.equal(await player.evaluate(m => m.paused), true);
     assert.notEqual(await page.locator("#viewer-status").innerText(), "正在加载视频…");
     const bounds = await player.boundingBox();
@@ -137,6 +143,7 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
         return !m.paused && m.currentTime > t + 0.2;
       }, stopped);
       assert.ok(Math.abs(Number(await player.getAttribute("data-retry-position")) - stopped) < 0.25);
+      assert.equal(await playerVersion(), version, "a stalled stream retries the same video version");
       await retry.waitFor({ state: "hidden" });
       assert.notEqual(await page.locator("#viewer-status").innerText(), "正在缓冲视频…");
     } finally {
@@ -267,7 +274,267 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
     await open();
     assert.deepEqual(await player.evaluate(m => [m.muted, m.volume]), [false, recordingVolume]);
     record("playing a recording keeps the previous video's mute and volume, and sound changes in the recording carry back to video");
+
+    const desktop = await browser.newPage({ storageState: await context.storageState() });
+    try {
+      await desktop.goto(base + "/?dir=" + encodeURIComponent(dir));
+      for (const [filename, tag, menu] of [[name, "video"], [recording, "audio"], [name, "video", true]]) {
+        const item = desktop.getByRole("article", { name: filename, exact: true });
+        if (menu) {
+          await item.locator(".file-menu-button").press("Enter");
+          await desktop.getByRole("menuitem", { name: "预览", exact: true }).press("Enter");
+        } else await item.press("Enter");
+        const selector = "#viewer-stage " + tag;
+        const media = desktop.locator(selector);
+        await desktop.waitForFunction(s => document.querySelector(s)?.readyState >= 1, selector);
+        assert.ok(await media.evaluate(m => m === document.activeElement && m.paused));
+        await desktop.keyboard.press("Space");
+        await desktop.waitForFunction(s => {
+          const m = document.querySelector(s);
+          return m && !m.paused && m.currentTime > 0;
+        }, selector);
+        await desktop.keyboard.press("Space");
+        assert.ok(await media.evaluate(m => m.paused));
+        await desktop.keyboard.press("Escape");
+        await desktop.locator("#viewer").waitFor({ state: "hidden" });
+      }
+      record("keyboard preview from a card or menu gives Space to the native player, while a tap keeps its original focus");
+    } finally {
+      await desktop.close();
+    }
   } finally {
     await mobile.close();
   }
+  await testVideoHover({ browser, context, base, data, record });
+  await testVideoReplacement({ browser, context, base, data, record });
 };
+
+async function testVideoReplacement({ browser, context, base, data, record }) {
+  const dir = "替换视频", name = "同名.mp4", album = path.join(data, dir);
+  const page = await browser.newPage({ storageState: { cookies: await context.cookies(), origins: [] } });
+  page.setDefaultTimeout(15000);
+  const card = page.getByRole("article", { name, exact: true });
+  const player = page.locator("#viewer-stage video");
+  const close = async () => {
+    await page.locator("#viewer-close").click();
+    await page.locator("#viewer").waitFor({ state: "hidden" });
+  };
+  async function replace(color) {
+    const staging = path.join(album, "new.mp4");
+    execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "color=c=" + color + ":s=160x90:r=8:d=6",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-threads", "1", "-movflags", "+faststart", staging]);
+    // Pad both valid MP4s to the same byte length and restore the exact timestamp.
+    const free = Buffer.alloc(65536 - (await fs.stat(staging)).size);
+    free.writeUInt32BE(free.length);
+    free.write("free", 4);
+    await fs.appendFile(staging, free);
+    await fs.utimes(staging, 1700000000, 1700000000);
+    await fs.rename(staging, path.join(album, name));
+  }
+  const checkFrame = (selector, yellow) => page.waitForFunction(([selector, yellow]) => {
+    const media = document.querySelector(selector);
+    if (!(media?.naturalWidth || (media?.videoWidth && media.currentTime > 0))) return false;
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.drawImage(media, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return yellow ? r > 180 && g > 180 && b < 80 : r < 80 && g < 80 && b > 180;
+  }, [selector, yellow]);
+  await fs.mkdir(album);
+  try {
+    let previous;
+    for (const yellow of [false, true]) {
+      await replace(yellow ? "yellow" : "blue");
+      if (yellow) await page.locator("#refresh-tree").click();
+      else await page.goto(base + "/?dir=" + encodeURIComponent(dir));
+      await checkFrame("#files .file-preview img[data-ready=true]", yellow);
+      await card.locator(".file-preview").hover();
+      await checkFrame("#files .file-preview video", yellow);
+      await page.waitForFunction(() => {
+        const transform = document.querySelector("#files .video-preview-progress")?.style.transform;
+        const fraction = transform && new DOMMatrix(transform).a;
+        return fraction > 0 && fraction < 1;
+      });
+      const version = await card.locator("video").evaluate(v => new URL(v.src).searchParams.get("v"));
+      assert.ok(version && version !== previous);
+      previous = version;
+      await card.press("Enter");
+      await page.waitForFunction(() => document.querySelector("#viewer-stage video")?.readyState >= 1);
+      assert.equal(await player.evaluate(v => new URL(v.src).searchParams.get("v")), version);
+      assert.equal(await player.evaluate(v => v.currentTime), 0, "a replacement starts at zero");
+      await player.evaluate(v => { v.muted = true; return v.play(); });
+      await checkFrame("#viewer-stage video", yellow);
+      await player.evaluate(v => new Promise(resolve => {
+        v.pause();
+        v.addEventListener("seeked", resolve, { once: true });
+        v.currentTime = 3;
+      }));
+      await close();
+      await card.press("Enter");
+      await page.waitForFunction(() => Math.abs(document.querySelector("#viewer-stage video")?.currentTime - 3) < 0.1);
+      await close();
+    }
+    record("same-name, same-size and same-mtime video replacement refreshes the poster, hover clip, progress, player and resume position");
+  } finally {
+    await page.close();
+    await fs.rm(album, { recursive: true, force: true });
+  }
+}
+
+async function testVideoHover({ browser, context, base, data, record }) {
+  const dir = "悬停视频", album = path.join(data, dir);
+  const names = ["海边 01.mp4", "雪山 02.mp4", "回退 03.mp4"];
+  const source = path.join(album, names[0]);
+  const storageState = { cookies: await context.cookies(), origins: [] };
+  await fs.mkdir(album);
+  try {
+    // The first two seconds are black. Even a fixed one-second seek misses the scene.
+    execFileSync("ffmpeg", [
+      "-loglevel", "error", "-f", "lavfi", "-i",
+      "color=c=yellow:s=160x90:r=5:d=25,drawbox=x=80:w=80:h=90:color=blue:t=fill,drawbox=color=black:t=fill:enable='lt(t,2)'",
+      "-f", "lavfi", "-i", "sine=frequency=330:duration=25",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "5", "-c:a", "aac", "-b:a", "32k",
+      "-movflags", "+faststart", source,
+    ]);
+    for (const name of names.slice(1)) await fs.copyFile(source, path.join(album, name));
+    await check({ isMobile: true, hasTouch: true });
+    await check({ reducedMotion: "reduce" });
+    record("touch and reduced-motion browsing keep video covers still without fetching clips");
+    // Keep all three cards in view. Scrolling during a hover cancels its preview.
+    await check({ viewport: { width: 1440, height: 1000 } });
+  } finally {
+    await fs.rm(album, { recursive: true, force: true });
+  }
+
+  async function check(options) {
+    const page = await browser.newPage({ storageState, ...options });
+    page.setDefaultTimeout(15000);
+    const errors = [], previews = [], originals = [];
+    const cards = names.map(name => page.getByRole("article", { name, exact: true }).locator(".file-preview"));
+    const [first, second, fallback] = cards;
+    const cover = card => card.locator("img[data-ready=true]");
+    const isPreview = url => url.pathname === "/api/file" && url.searchParams.get("video_preview") === "1";
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      const url = new URL(request.url()), file = url.searchParams.get("file");
+      if (url.pathname !== "/api/file" || !file?.startsWith(dir + "/") || url.searchParams.has("video_thumb")) return;
+      (isPreview(url) ? previews : originals).push(file);
+    });
+    async function playing(card) {
+      const video = await card.locator("video").elementHandle();
+      await page.waitForFunction(v => !v.hidden && !v.paused && v.currentTime > 0 && v.videoWidth > 0, video);
+      assert.equal(await page.locator("#files video").count(), 1);
+      return video;
+    }
+    async function stopped(video) {
+      await page.waitForFunction(v => !v.isConnected && v.paused && !v.hasAttribute("src"), video);
+      await video.dispose();
+    }
+    try {
+      await page.goto(base + "/?dir=" + encodeURIComponent(dir));
+      await Promise.all(cards.map(card => cover(card).waitFor()));
+      await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
+      await page.clock.pauseAt(new Date("2026-01-01T12:01:00Z"));
+      assert.deepEqual([...previews, ...originals], [], "the album only fetches poster images");
+      await first.hover();
+      if (options.hasTouch || options.reducedMotion) {
+        await page.clock.fastForward(1200);
+        assert.equal(await page.locator("#files video").count(), 0);
+        assert.deepEqual([...previews, ...originals], []);
+        if (options.reducedMotion)
+          assert.equal(await cover(first).evaluate(img => getComputedStyle(img).transform), "none");
+        return;
+      }
+      await page.clock.fastForward(250);
+      await page.mouse.move(1, 1);
+      await page.clock.fastForward(1000);
+      assert.deepEqual([...previews, ...originals], [], "passing over a clip does not request video");
+      const rgb = await cover(first).evaluate(img => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(img, 0, 0, 4, 2);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      });
+      assert.ok(rgb[0] > 150 && rgb[1] > 150, "the cover shows the bright scene after the black intro");
+      record("video covers skip a black intro and a brief pointer pass never downloads a clip");
+
+      await first.hover();
+      await page.clock.fastForward(300);
+      assert.equal(await page.locator("#files video").count(), 0);
+      const [response] = await Promise.all([
+        page.waitForResponse(r => isPreview(new URL(r.url()))),
+        page.clock.fastForward(250),
+      ]);
+      await page.clock.resume();
+      assert.ok(response.ok());
+      assert.match(response.headers()["content-type"], /^video\/mp4/);
+      let video = await playing(first);
+      assert.deepEqual([...new Set(previews)], [dir + "/" + names[0]]);
+      assert.deepEqual(await video.evaluate(v => [v.muted, v.controls, v.playsInline,
+        getComputedStyle(v).pointerEvents]), [true, false, true, "none"]);
+      const duration = await video.evaluate(v => v.duration);
+      assert.ok(duration > 0 && duration <= 20, "expected a short preview, got " + duration + " seconds");
+      await first.dispatchEvent("pointerleave", { pointerType: "pen", pointerId: 2 });
+      assert.ok(await video.evaluate(v => v.isConnected && !v.paused), "a pen leaving cannot cancel the mouse preview");
+      await second.hover();
+      await stopped(video);
+      video = await playing(second);
+      await page.mouse.move(1, 1);
+      await stopped(video);
+      await cover(second).waitFor();
+      record("a sustained desktop hover plays just one short muted MP4 and releases it on switch or exit");
+
+      await first.hover();
+      video = await playing(first);
+      await first.click({ button: "right" });
+      await page.locator("#context-menu").waitFor();
+      await stopped(video);
+      await page.keyboard.press("Escape");
+      await first.hover({ position: { x: 60, y: 45 } });
+      video = await playing(first);
+      const search = page.locator("#search");
+      await search.fill("雪山");
+      await stopped(video);
+      await page.mouse.move(1, 1);
+      await search.fill("");
+      await cover(first).waitFor();
+      record("opening a menu or filtering a hovered video stops playback without moving the mouse");
+
+      const failed = url => isPreview(url) && url.searchParams.get("file") === dir + "/" + names[2];
+      await page.route(failed, route => route.fulfill({ status: 503, body: "No preview" }));
+      await Promise.all([page.waitForResponse(r => failed(new URL(r.url()))), fallback.hover()]);
+      await fallback.locator("video").waitFor({ state: "detached" });
+      await cover(fallback).waitFor();
+      assert.equal(await page.locator("#toast-region .toast.error").count(), 0);
+      await first.hover();
+      video = await playing(first);
+      assert.deepEqual(originals, [], "hover never requests the full video, even after a failed preview");
+      await first.click();
+      await stopped(video);
+      await page.waitForFunction(() => document.querySelector("#viewer-stage video")?.duration > 24);
+      assert.deepEqual([...new Set(originals)], [dir + "/" + names[0]]);
+      await page.locator("#viewer-close").click();
+      await page.locator("#viewer").waitFor({ state: "hidden" });
+      record("a failed video preview quietly restores the cover and clicking a playing card opens the original");
+
+      await first.hover();
+      video = await playing(first);
+      // A streaming response may have no seekable range. Exercise natural
+      // completion, including the end of this 18-second clip, at higher speed.
+      await video.evaluate(v => { v.playbackRate = 8; });
+      await page.waitForFunction(v => v.currentTime > 15, video);
+      await stopped(video);
+      await cover(first).waitFor();
+      await first.hover({ position: { x: 60, y: 45 } });
+      await page.clock.fastForward(1000);
+      assert.equal(await page.locator("#files video").count(), 0, "a finished clip does not loop under the pointer");
+      await second.hover();
+      video = await playing(second);
+      await page.locator("#breadcrumbs").getByRole("button", { name: "文件空间" }).press("Enter");
+      await stopped(video);
+      await page.getByRole("article", { name: dir, exact: true }).waitFor();
+      record("finishing the clip or navigating away by keyboard releases the hovered video");
+    } finally {
+      await page.close();
+      assert.deepEqual(errors, []);
+    }
+  }
+}

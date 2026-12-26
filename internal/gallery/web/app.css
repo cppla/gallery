@@ -60,7 +60,9 @@ body {
 }
 .login-card {
   width: min(100%, 410px);
-  padding: 42px 40px 30px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 42px clamp(20px, 6vw, 40px) 30px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -122,14 +124,16 @@ button,
 a,
 input,
 select,
-textarea {
+textarea,
+.file-card {
   -webkit-tap-highlight-color: transparent;
 }
 button {
   color: inherit;
   cursor: pointer;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -441,11 +445,19 @@ button svg {
   font-size: 11px;
   color: var(--muted);
 }
+#session-user {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .session-line a {
+  flex: none;
   margin-left: auto;
   color: var(--ink);
 }
 .status-dot {
+  flex: none;
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -512,6 +524,12 @@ button svg {
   color: var(--muted);
   flex-shrink: 0;
 }
+#breadcrumbs :is([aria-current], button:not(.breadcrumb-up, .icon-button)) > svg {
+  width: 15px;
+  height: 15px;
+  margin-inline-end: 5px;
+  vertical-align: -2px;
+}
 .folder-heading {
   display: flex;
   align-items: center;
@@ -529,12 +547,13 @@ button svg {
 }
 #folder-summary,
 #trash-summary {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin: 9px 0 0;
 }
 .folder-actions {
   display: flex;
+  flex: none;
   gap: 8px;
 }
 .browse-toolbar {
@@ -644,7 +663,7 @@ button svg {
 .subalbum-result button:hover { color: var(--accent); }
 .subalbum-file { color: var(--ink); }
 .subalbum-location { color: var(--muted); font-size: 12px; }
-.subalbum-result bdi { overflow-wrap: anywhere; }
+.subalbum-result bdi { white-space: normal; overflow-wrap: anywhere; }
 .subalbum-result svg { width: 18px; height: 18px; flex-shrink: 0; }
 .subalbum-thumb { width: 36px; height: 36px; flex: none; border-radius: 5px; object-fit: cover; }
 .view-controls {
@@ -777,6 +796,7 @@ button svg {
   position: relative;
   min-height: 40px;
 }
+.files:empty { min-height: 0; }
 .file-card {
   position: relative;
   min-width: 0;
@@ -834,7 +854,12 @@ button svg {
 .file-menu-button:focus-visible {
   opacity: 1;
 }
-@media (pointer: coarse) {
+#files:not(.layout-list, .layout-image-list) .file-menu-button[aria-expanded="true"] {
+  opacity: 1;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+@media (any-pointer: coarse) {
   .files .file-check,
   .files .file-menu-button {
     opacity: 1;
@@ -872,11 +897,47 @@ button svg {
   display: block;
   transition: transform 0.3s;
 }
-.file-card:hover .file-preview img {
-  transform: scale(1.025);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .file-card:hover .file-preview:not(:has(> .play-mark)) img {
+    transform: scale(1.025);
+  }
+}
+#files .file-preview > video.video-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+#files .file-preview > video.video-preview:not([data-ready]) {
+  /* WebKit may suspend the video before delivering its first frame at display:none. */
+  opacity: 0;
+}
+#files .file-preview:has(> .video-preview[data-ready]) > :is(.play-mark, .file-kind) {
+  display: none;
+}
+#files .file-preview > .video-preview-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 -1px var(--panel);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.2s linear;
+  pointer-events: none;
+  z-index: 2;
+}
+#files.layout-blocks .file-preview > .video-preview-progress {
+  inset: auto 4px 4px;
+}
+.files:not(.layout-list, .layout-image-list) .file-preview:has(> .play-mark) > svg {
+  display: none;
 }
 .file-preview .play-mark {
   position: absolute;
+  pointer-events: none;
   color: #fff;
   background: #0009;
   backdrop-filter: blur(6px);
@@ -891,9 +952,30 @@ button svg {
 .file-preview .play-mark svg {
   width: 17px;
   height: 17px;
+  fill: currentColor;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .file-preview:has(> .video-preview:not([data-ready])) .play-mark::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border: 2px solid #fff5;
+    border-top-color: #fff;
+    border-radius: 50%;
+    opacity: 0;
+    animation: preparing-clip 0.9s linear 0.3s infinite;
+  }
+}
+@keyframes preparing-clip {
+  from { opacity: 1; transform: rotate(0); }
+  to { opacity: 1; transform: rotate(360deg); }
 }
 .file-kind {
   position: absolute;
+  max-width: calc(100% - 14px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   bottom: 7px;
   right: 7px;
   padding: 2px 5px;
@@ -912,18 +994,34 @@ button svg {
   text-overflow: ellipsis;
   overflow: hidden;
   display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.5;
+  line-height: 18px;
+}
+.file-name > svg { display: none; }
+.is-folder .file-preview:has(> img[data-ready]) + .file-details .file-name > svg {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+  margin-inline-end: 5px;
+  color: var(--accent);
+  fill: currentColor;
+  fill-opacity: 0.1;
 }
 .file-subtitle {
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 14px;
   color: var(--muted);
   display: flex;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-top: 4px;
   white-space: nowrap;
+}
+.file-subtitle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .file-date,
 .file-type,
@@ -973,6 +1071,7 @@ button svg {
 }
 .layout-blocks .file-details {
   position: absolute;
+  z-index: 1;
   bottom: 0;
   left: 0;
   right: 0;
@@ -981,6 +1080,7 @@ button svg {
   background: linear-gradient(transparent, #000b 65%, #000c);
   pointer-events: none;
 }
+.layout-blocks .is-folder .file-details .file-name > svg.icon { color: inherit; }
 .layout-blocks .file-subtitle {
   color: #f0f0f0;
 }
@@ -1031,7 +1131,7 @@ button svg {
 .file-card:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
-.layout-blocks .file-card:is(.selected, :focus-visible) {
+:is(.layout-blocks, .layout-rows, .layout-columns) .file-card:is(.selected, :focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -1104,9 +1204,22 @@ button svg {
 .layout-image-list .file-subtitle,
 .layout-list .file-kind,
 .layout-image-list .file-kind,
-.layout-list .play-mark,
-.layout-image-list .play-mark {
+.layout-list .play-mark {
   display: none;
+}
+.layout-image-list .file-preview:has(> .play-mark) > svg {
+  transform: translate(-4px, -4px);
+}
+.layout-image-list .play-mark {
+  right: 2px;
+  bottom: 2px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+}
+.layout-image-list .play-mark svg {
+  width: 12px;
+  height: 12px;
 }
 .layout-list .file-date,
 .layout-list .file-type,
@@ -1178,6 +1291,8 @@ button svg {
 #empty-state p {
   font-size: 12px;
 }
+#empty-state p:empty { display: none; }
+#show-other-matches { min-height: 44px; }
 .content-footer {
   display: flex;
   justify-content: space-between;
@@ -1202,7 +1317,7 @@ button svg {
   min-width: 190px;
   width: max-content;
   max-width: calc(100vw - 14px);
-  max-height: 80vh;
+  max-height: min(80vh, calc(100dvh - 14px));
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -1230,6 +1345,10 @@ button svg {
 .popup-menu button.active {
   color: var(--accent);
   background: var(--accent-soft);
+}
+.popup-menu button.active > svg:last-child {
+  margin-inline-start: auto;
+  color: inherit;
 }
 .popup-menu .menu-separator {
   height: 1px;
@@ -1331,6 +1450,11 @@ dialog::backdrop {
 .form-dialog {
   width: 470px;
 }
+#dialog-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+}
 .form-dialog header,
 .settings-dialog > header {
   display: flex;
@@ -1348,6 +1472,7 @@ dialog::backdrop {
 .form-dialog #dialog-content {
   padding: 22px 23px;
   max-height: 60vh;
+  min-height: 0;
   overflow: auto;
 }
 .form-dialog footer,
@@ -1433,7 +1558,8 @@ html:has(#magnet-activity:not([hidden])) { scroll-padding-top: 48px; }
 #magnet-link-help, #magnet-receipt { margin: 8px 0 0; }
 #magnet-login { margin-top: 8px; }
 .magnet-submit-row, .magnet-task { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
-.magnet-submit-row { margin-top: 12px; }
+.magnet-submit-row { margin-top: 12px; flex-wrap: wrap; }
+.magnet-submit-row .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
 .magnet-submit-row .button, .magnet-task .button { flex: none; }
 .magnet-actions { display: grid; justify-items: end; gap: 4px; }
 .magnet-secondary { min-height: 44px; }
@@ -1540,6 +1666,7 @@ html:has(#magnet-activity:not([hidden])) { scroll-padding-top: 48px; }
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: auto;
   flex: 1;
 }
 .settings-editor-heading {
@@ -1549,6 +1676,9 @@ html:has(#magnet-activity:not([hidden])) { scroll-padding-top: 48px; }
   justify-content: space-between;
 }
 .settings-editor-heading h3 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 15px;
 }
@@ -1566,10 +1696,15 @@ html:has(#magnet-activity:not([hidden])) { scroll-padding-top: 48px; }
   resize: none;
 }
 #settings-message {
-  color: var(--danger);
+  flex: none;
+  color: var(--accent);
   font-size: 11px;
   min-height: 14px;
   margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+#settings-message.error {
+  color: var(--danger);
 }
 .settings-dialog footer .button {
   font-size: 12px;
@@ -1630,7 +1765,7 @@ html:has(#magnet-activity:not([hidden])) { scroll-padding-top: 48px; }
 .viewer-dialog .icon-button:hover {
   background: var(--hover);
 }
-.viewer-dialog .button {
+.viewer-dialog .button:not(.primary) {
   background: var(--panel);
   border-color: var(--line);
   color: var(--ink);
@@ -2070,9 +2205,6 @@ button.upload-row-name {
   #directory-tree {
     overscroll-behavior: contain;
   }
-  .popup-menu button {
-    min-height: 44px;
-  }
   #sidebar {
     transform: translateX(-100%);
     width: 250px;
@@ -2084,7 +2216,8 @@ button.upload-row-name {
   .sidebar-open #sidebar {
     transform: none;
   }
-  .sidebar-open #upload-panel {
+  .sidebar-open #upload-panel,
+  .sidebar-open #toast-region {
     display: none;
   }
   .sidebar-open #sidebar-overlay {
@@ -2097,7 +2230,9 @@ button.upload-row-name {
   }
   .topbar {
     height: 56px;
+    gap: 8px;
   }
+  .topbar .icon-button { width: 40px; height: 44px; }
   #breadcrumbs {
     gap: 4px;
   }
@@ -2114,6 +2249,7 @@ button.upload-row-name {
   .folder-actions .button {
     font-size: 12px;
     padding: 8px 10px;
+    min-height: 44px;
   }
   .folder-actions .button svg {
     width: 16px;
@@ -2132,7 +2268,7 @@ button.upload-row-name {
   }
   .view-controls select {
     max-width: 87px;
-    font-size: 11px;
+    font-size: 12px;
     padding: 8px 2px;
   }
   .layout-button {
@@ -2142,13 +2278,16 @@ button.upload-row-name {
   }
   .browse-toolbar {
     gap: 9px;
+    margin-bottom: 14px;
   }
   .view-controls {
     gap: 1px;
   }
-  .browse-toolbar .icon-button {
-    width: 26px;
+  .browse-toolbar .view-controls :is(.icon-button, .layout-button) {
+    width: 44px;
+    height: 44px;
   }
+  .browse-toolbar :is(.photo-filter, select) { min-height: 44px; }
   .layout-grid {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 10px;
@@ -2173,9 +2312,18 @@ button.upload-row-name {
   .layout-image-list .file-type {
     display: none;
   }
+  #list-heading:has([data-sort="date"][data-direction]) + #files .file-date,
+  #list-heading:has([data-sort="type"][data-direction]) + #files .file-type {
+    display: block;
+    max-width: 76px;
+    text-align: right;
+  }
+  #list-heading:has(:is([data-sort="date"], [data-sort="type"])[data-direction]) + #files .file-size {
+    display: none;
+  }
   #list-heading,
   #list-heading:has(+ .layout-image-list) {
-    grid-template-columns: repeat(4, minmax(44px, 1fr));
+    grid-template-columns: minmax(44px, 1fr) minmax(60px, 1fr) repeat(2, minmax(44px, 1fr));
     gap: 4px;
     padding-inline: min(15vw, 77px) min(10vw, 48px);
   }
@@ -2226,6 +2374,9 @@ button.upload-row-name {
   }
   #main:has(.selection-toolbar:not([hidden])) {
     padding-bottom: calc(var(--selection-toolbar-height, 52px) + 16px);
+  }
+  html:has(.selection-toolbar:not([hidden])) {
+    scroll-padding-bottom: calc(var(--selection-toolbar-height, 52px) + 8px);
   }
   body:has(.selection-toolbar:not([hidden])) :is(#toast-region, #upload-panel) {
     --upload-panel-bottom: calc(var(--selection-toolbar-height, 52px) + 8px);
@@ -2318,6 +2469,9 @@ button.upload-row-name {
   .settings-body {
     min-height: 390px;
   }
+  #settings-editor {
+    min-height: 8em;
+  }
   .watermark {
     right: 45px;
     bottom: 22px;
@@ -2333,7 +2487,19 @@ button.upload-row-name {
     width: 160px !important;
   }
 }
-@media (max-width: 800px), (pointer: coarse) {
+@media (max-width: 800px), (any-pointer: coarse) {
+  .login-card input,
+  .form-dialog input:not([type="checkbox"]),
+  .searchbox input { font-size: 16px; }
+  .searchbox input::placeholder { font-size: 12px; }
+  .form-dialog :is(header, footer) { padding: 10px 16px; }
+  .form-dialog #dialog-content { padding: 16px; }
+  .form-dialog .icon-button { width: 44px; height: 44px; }
+  .form-dialog .button,
+  .directory-picker button,
+  .sidebar-action { min-height: 44px; }
+  #session-link { display: inline-flex; min-height: 44px; min-width: 44px; align-items: center; justify-content: end; }
+  .popup-menu button,
   .sidebar-language select {
     min-height: 44px;
   }
@@ -2459,8 +2625,7 @@ button.upload-row-name {
     gap: 5px;
   }
   .folder-actions .button {
-    font-size: 11px;
-    padding: 7px 8px;
+    padding: 7px 10px;
   }
   .folder-actions .button svg {
     display: none;
@@ -2473,9 +2638,6 @@ button.upload-row-name {
   }
   .view-controls select {
     max-width: 73px;
-  }
-  .searchbox input {
-    font-size: 11px;
   }
   .settings-body > aside {
     width: 105px;
@@ -2612,6 +2774,21 @@ button.upload-row-name {
  .browse-toolbar .album-search-controls { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
+ #folder-view .folder-heading {
+   display: grid;
+   grid-template-columns: minmax(6rem, 1fr) auto;
+   gap: 4px 10px;
+ }
+ #upload-button { white-space: normal; overflow-wrap: anywhere; }
+ #folder-view .folder-heading > div:first-child { display: contents; }
+ #folder-name {
+   display: -webkit-box;
+   -webkit-line-clamp: 2;
+   -webkit-box-orient: vertical;
+   overflow: hidden;
+ }
+ #folder-summary { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+ #folder-view .folder-actions { grid-area: 1 / 2; }
  .search-scope { min-height: 44px; }
  #trash-view .folder-heading { align-items: flex-start; flex-direction: column; gap: 12px; }
  #trash-selection-toolbar .selection-actions .button { flex: 1 1 0; }
@@ -2638,6 +2815,15 @@ button.upload-row-name {
  .layout-list .trash-date-label { display: inline; }
  .trash-actions .button { min-height: 44px; }
  .trash-actions .button svg { display: none; }
+}
+@media (max-width: 370px) {
+  .photo-filter { padding-inline: 6px; }
+  .photo-filter svg { display: none; }
+  .browse-toolbar .view-controls :is(.icon-button, .layout-button) { width: 40px; }
+}
+@media (max-height: 420px) {
+  .form-dialog :is(header, footer) { padding-block: 3px; }
+  .form-dialog #dialog-content { padding-block: 10px; }
 }
 
 @media (max-width: 800px) {

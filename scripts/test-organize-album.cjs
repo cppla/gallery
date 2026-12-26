@@ -88,6 +88,17 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     const choices = page.locator(".directory-picker");
     for (const name of ["精选", album + "/精选"])
       assert.ok(await choices.getByRole("button", { name, exact: true }).isVisible());
+    const matches = choices.getByRole("button");
+    for (const [key, target] of [
+      ["ArrowDown", matches.first()], ["ArrowDown", matches.nth(1)],
+      ["ArrowUp", matches.first()], ["ArrowUp", field],
+    ]) {
+      await page.keyboard.press(key);
+      assert.ok(await target.evaluate(node => node === document.activeElement), key + " moves focus in the folder picker");
+    }
+    assert.equal(await field.inputValue(), "精选");
+    for (const dir of [data, source]) assert.deepEqual(await fs.readdir(path.join(dir, "精选")), []);
+    record("arrow keys browse matching folders and return to the search field without copying");
     await field.press("Enter");
     assert.ok(await page.locator("#dialog-submit").isDisabled(), "a shared album name requires choosing a path");
     assert.ok(await page.locator("#form-dialog").isVisible());
@@ -363,21 +374,37 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
 
     const existing = path.join(source, child, savedPhoto);
     await fs.writeFile(existing, "original photo");
-    async function chooseExtractionFolder() {
-      await fileMenu("另一份.zip", "解压到…");
-      await choices.getByRole("button", { name: album + "/" + child, exact: true }).tap();
-      assert.equal(await field.inputValue(), "/" + album + "/" + child);
-      await page.getByText("解压会替换目标文件夹内的同名文件。", { exact: true }).waitFor();
-    }
-    await chooseExtractionFolder();
+    let unzipRequests = 0;
+    const countUnzip = request => {
+      if (new URL(request.url()).pathname === "/api/unzip") unzipRequests++;
+    };
+    page.on("request", countUnzip);
+    await fileMenu("另一份.zip", "解压到…");
+    await choices.getByRole("button", { name: album + "/" + child, exact: true }).tap();
+    assert.equal(await field.inputValue(), "/" + album + "/" + child);
+    await page.getByText("解压会替换目标文件夹内的同名文件。", { exact: true }).waitFor();
     await page.locator("#dialog-cancel").tap();
     assert.equal(await fs.readFile(existing, "utf8"), "original photo");
-    await chooseExtractionFolder();
+    await fileMenu("另一份.zip", "解压到…");
+    await field.fill("/" + album + "/" + child);
+    await field.press("Shift+Enter");
+    assert.ok(await page.locator("#form-dialog").isVisible());
+    const extractHere = page.getByRole("button", { name: "解压到这里", exact: true });
+    assert.ok(await extractHere.evaluate(button => button === document.activeElement));
+    await field.focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    assert.ok(await extractHere.evaluate(button => button === document.activeElement));
+    assert.equal(unzipRequests, 0, "neither modified nor held Enter may extract files from the search field");
+    assert.equal(await fs.readFile(existing, "utf8"), "original photo");
     const [extraction, refreshed] = await Promise.all([
       page.waitForResponse("**/api/unzip"),
       page.waitForResponse(r => r.url().endsWith("/api/files_stream") && r.request().postDataJSON().dir === album),
-      page.getByRole("button", { name: "解压到这里", exact: true }).tap(),
+      page.keyboard.press("Enter"),
     ]);
+    page.off("request", countUnzip);
+    assert.equal(unzipRequests, 1);
     assert.ok(extraction.ok());
     assert.equal(refreshed.status(), 200);
     // Let the post-extraction refresh finish before changing the destination again.
@@ -407,6 +434,73 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     await card(child).waitFor();
     assert.ok(await page.locator("#selection-toolbar").isHidden());
     record("a lost response after a committed move refreshes the source and removes its stale selection without retrying the move");
+
+    const spaced = " 片单.txt", plain = spaced.trim();
+    await fs.writeFile(path.join(source, spaced), "original");
+    await page.reload();
+    let renames = 0;
+    const countRename = request => { if (request.url() === base + "/api/rename") renames++; };
+    page.on("request", countRename);
+    await fileMenu(plain, "重命名");
+    assert.equal(await field.inputValue(), spaced);
+    await field.press("Enter");
+    await page.locator("#form-dialog").waitFor({ state: "hidden" });
+    assert.equal(renames, 0);
+    assert.equal(await fs.readFile(path.join(source, spaced), "utf8"), "original");
+    await fileMenu(plain, "重命名");
+    await field.fill(plain);
+    await field.press("Enter");
+    await page.locator('#files [data-path="' + album + '/' + plain + '"]').waitFor();
+    record("an unchanged name keeps leading spaces until the user explicitly edits them");
+
+    async function replaceDuringPrompt(action, value, contents) {
+      let holdRefresh;
+      const pendingRefresh = new Promise(resolve => { holdRefresh = resolve; });
+      await page.route(base + "/api/files_stream", holdRefresh, { times: 1 });
+      await page.locator("#more-button").tap();
+      await page.getByRole("menuitem", { name: "刷新当前目录", exact: true }).tap();
+      const listing = await pendingRefresh;
+      try {
+        await fileMenu(plain, action);
+        await field.fill(value);
+        const replacement = path.join(source, "替换.tmp");
+        await fs.writeFile(replacement, contents);
+        await fs.rename(replacement, path.join(source, plain));
+      } finally { await listing.continue(); }
+      await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    }
+    await replaceDuringPrompt("重命名", "原始片单.txt", "new edition");
+    await field.press("Enter");
+    await page.getByText("要重命名的项目已变化，请重新核对后再重命名。", { exact: true }).waitFor();
+    page.off("request", countRename);
+    assert.equal(renames, 1, "only the explicit removal of the leading space renames a file");
+    assert.equal(await fs.readFile(path.join(source, plain), "utf8"), "new edition");
+    record("a refresh that replaces the original file invalidates an open rename prompt");
+
+    const pendingAlbum = "片单归档";
+    await replaceDuringPrompt("移动到…", pendingAlbum, "different document");
+    await create.tap();
+    await page.getByText("项目已变化，请重新核对后再操作。", { exact: true }).waitFor();
+    await assert.rejects(fs.stat(path.join(source, pendingAlbum)), { code: "ENOENT" });
+    assert.equal(await fs.readFile(path.join(source, plain), "utf8"), "different document");
+    record("a replaced source blocks the move before its destination album is created");
+
+    const destinations = await fs.mkdtemp(path.join(data, "分页目标-"));
+    await Promise.all(Array.from({ length: 81 }, (_, i) => fs.mkdir(path.join(destinations, "候选相册" + i))));
+    await page.reload();
+    await fileMenu(plain, "移动到…");
+    await field.fill("候选相册");
+    await choices.getByRole("button", { name: "显示更多文件夹" }).focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    assert.ok(await matches.nth(80).evaluate(button => button === document.activeElement));
+    assert.equal(await fs.readFile(path.join(source, plain), "utf8"), "different document");
+    const destination = await matches.nth(80).innerText();
+    await Promise.all([page.waitForResponse("**/api/move"), page.keyboard.press("Enter")]);
+    assert.equal(await fs.readFile(path.join(data, destination, plain), "utf8"), "different document");
+    await fs.rm(destinations, { recursive: true });
+    record("holding Enter on more folders focuses the new result without moving until a separate press");
 
     const guest = await restricted.newPage();
     await guest.goto(url);

@@ -22,11 +22,13 @@
         <input type="hidden" name="error_format" value="html" />
         <input type="hidden" name="token" value="{{.Token}}" />
         <label for="username" data-login-label="username">{{.Labels.username.Text .Language}}</label>
-        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required />
+        <input id="username" name="username" value="{{.Username}}" autocomplete="username" required
+          {{if not .Username}}autofocus{{end}} {{if .Labels.error}}aria-describedby="login-error"{{end}} />
         <label for="password" data-login-label="password">{{.Labels.password.Text .Language}}</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <input id="password" name="password" type="password" autocomplete="current-password" required
+          {{if .Username}}autofocus{{end}} {{if .Labels.error}}aria-describedby="login-error"{{end}} />
         <button type="submit" data-login-label="submit">{{.Labels.submit.Text .Language}}</button>
-        {{with .Labels.error}}<p class="login-error" role="alert" data-login-label="error">{{.Text $.Language}}</p>{{end}}
+        {{with .Labels.error}}<p id="login-error" class="login-error" role="alert" data-login-label="error">{{.Text $.Language}}</p>{{end}}
       </form>
       <p class="login-note" data-login-label="note">{{.Labels.note.Text .Language}}</p>
     </main>

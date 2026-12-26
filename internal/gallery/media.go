@@ -44,7 +44,10 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request, action strin
 		return
 	}
 	kind := ""
-	for _, k := range []string{"video_thumb", "pdf_thumb", "resize", "convert"} {
+	for _, k := range []string{"video_preview", "video_thumb", "pdf_thumb", "resize", "convert"} {
+		if k == "video_preview" && action != "file" {
+			continue
+		}
 		if v := p.String(k); v != "" && v != "0" && v != "false" {
 			kind = k
 			break
@@ -189,15 +192,28 @@ func (s *Server) thumbnailWidth(r *http.Request, p Params, kind string) (int, er
 	return n, nil
 }
 
+type thumbnailOptions struct {
+	kind           string
+	width, quality int
+	sceneKey       string
+	stream         *videoStream
+}
+
+var errPreviewChanged = errors.New("Media changed; reload the preview")
+
 func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, name string, st fs.FileInfo, kind string, p Params) {
 	if !s.boolOpt(r, "load_images") || !s.boolOpt(r, "image_resize_enabled") {
 		fail(w, 403, "Image previews are disabled")
 		return
 	}
-	width, err := s.thumbnailWidth(r, p, kind)
-	if err != nil {
-		fail(w, 400, err.Error())
-		return
+	var err error
+	width := videoPreviewWidth
+	if kind != "video_preview" {
+		width, err = s.thumbnailWidth(r, p, kind)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
 	}
 	if st.Size() > s.mediaLimit(r) {
 		fail(w, 413, "Media file exceeds processing limit")
@@ -208,13 +224,34 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, name str
 		quality = 85
 	}
 	variant := fmt.Sprintf("%s/%d/%d/%d/%t/%t", kind, width, quality, s.intOpt(r, "cache_key"), s.boolOpt(r, "image_resize_use_imagemagick"), s.boolOpt(r, "image_resize_sharpen"))
+	ext := ".jpg"
+	switch kind {
+	case "video_thumb":
+		// Discard only the old first-frame posters, including folder covers.
+		variant += "/scene-v1"
+	case "video_preview":
+		// One size and encoding per source regardless of caller-supplied resize.
+		variant = fmt.Sprintf("video-preview-v1/%d/%d", quality, s.intOpt(r, "cache_key"))
+		ext = ".mp4"
+	}
 	// Older previews of these JPEG files ignored EXIF orientation.
 	if isJPEGFilenameAlias(strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")) {
 		variant += "/jpeg-exif"
 	}
 	etag := mediaETag(s.fs(r).Name(), name, st, variant)
 	cacheEnabled := etag != "" && s.boolOpt(r, "image_resize_cache") && s.cacheStore.enabled()
-	cache := filepath.Join(s.cacheDir, "images", strings.Trim(etag, `"`)+".jpg")
+	cache := filepath.Join(s.cacheDir, "images", strings.Trim(etag, `"`)+ext)
+	video := kind == "video_thumb" || kind == "video_preview"
+	sceneKey := ""
+	jobKey := "thumbnail:" + etag
+	if !cacheEnabled {
+		jobKey += ":" + randomID()
+	} else if video {
+		// The poster and clip use different files but share one scene search.
+		// A hover while a poster is loading should not start a second decoder.
+		sceneKey = mediaETag(s.fs(r).Name(), name, st, fmt.Sprintf("scene-v1/%d/%d", quality, s.intOpt(r, "cache_key")))
+		jobKey = "video:" + sceneKey
+	}
 	if cacheEnabled {
 		// Cached content is still derived from this source. Stat alone does not
 		// prove it remains readable after a chmod or ACL change. Close the short
@@ -234,13 +271,9 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, name str
 			fail(w, http.StatusConflict, "Media changed; reload the preview")
 			return
 		}
-		if s.serveCachedThumbnail(w, r, cache, etag, nil) {
+		if s.serveCachedThumbnail(w, r, cache, etag, sceneKey, nil) {
 			return
 		}
-	}
-	jobKey := "thumbnail:" + etag
-	if !cacheEnabled {
-		jobKey += ":" + randomID()
 	}
 	release, err := s.acquireMedia(r.Context(), jobKey)
 	if err != nil {
@@ -273,32 +306,61 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request, name str
 	if cacheEnabled {
 		// The previous holder of this key may have populated the cache. Release
 		// both the source and decoder lease before sending to a slow client.
-		if s.serveCachedThumbnail(w, r, cache, etag, func() { f.Close(); release() }) {
+		if s.serveCachedThumbnail(w, r, cache, etag, sceneKey, func() { f.Close(); release() }) {
 			return
 		}
 	}
-	data, err := s.makeThumbnail(r, name, f, kind, width, quality)
-	f.Close()
-	if err != nil {
-		status := http.StatusUnprocessableEntity
-		if errors.Is(err, exec.ErrNotFound) {
-			status = http.StatusServiceUnavailable
+	generate := func(req *http.Request, stream *videoStream) ([]byte, error) {
+		opts := thumbnailOptions{kind: kind, width: width, quality: quality, sceneKey: sceneKey, stream: stream}
+		data, err := s.makeThumbnail(req, name, f, opts)
+		f.Close()
+		if err != nil {
+			return nil, err
 		}
-		release()
-		fail(w, status, err.Error())
-		return
-	}
-	if cacheEnabled {
-		if s.cacheStore.write(cache, data) == nil {
-			// Once persisted, stream the preview file rather than retaining its
-			// generated output buffer for the lifetime of a slow response.
-			if s.serveCachedThumbnail(w, r, cache, etag, func() { data = nil; release() }) {
-				return
+		if video {
+			// A descriptor can outlive a move or an in-place update. Never
+			// cache the old frames or give them a stale validator.
+			after, statErr := s.fs(req).Stat(name)
+			if statErr != nil || !sameMediaVersion(current, after) {
+				return nil, errPreviewChanged
 			}
 		}
+		if cacheEnabled {
+			cacheEnabled = s.cacheStore.write(cache, data) == nil
+		}
+		return data, nil
+	}
+	if kind == "video_preview" && progressiveVideoRequest(r) {
+		streamVideoPreview(w, r, release, generate)
+		return
+	}
+	data, err := generate(r, nil)
+	if err != nil {
+		release()
+		previewError(w, err)
+		return
+	}
+	if cacheEnabled && s.serveCachedThumbnail(w, r, cache, etag, sceneKey, func() { data = nil; release() }) {
+		return
 	}
 	release()
-	serveJPEG(w, r, bytes.NewReader(data), etag)
+	if ext == ".mp4" && etag != "" {
+		// An uncached transcode may choose a different scene or encoder on the
+		// next request. Range validators must identify the actual response.
+		etag = fmt.Sprintf(`"%x"`, sha256.Sum256(data))
+	}
+	servePreview(w, r, bytes.NewReader(data), etag, ext)
+}
+
+func previewError(w http.ResponseWriter, err error) {
+	status := http.StatusUnprocessableEntity
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		status = http.StatusServiceUnavailable
+	case errors.Is(err, errPreviewChanged):
+		status = http.StatusConflict
+	}
+	fail(w, status, err.Error())
 }
 
 func sameMediaVersion(before, after fs.FileInfo) bool {
@@ -310,7 +372,7 @@ func sameMediaVersion(before, after fs.FileInfo) bool {
 	return previousOK == currentOK && (!previousOK || previous == current)
 }
 
-func (s *Server) serveCachedThumbnail(w http.ResponseWriter, r *http.Request, cache, etag string, beforeServe func()) bool {
+func (s *Server) serveCachedThumbnail(w http.ResponseWriter, r *http.Request, cache, etag, sceneKey string, beforeServe func()) bool {
 	f, release, err := s.cacheStore.open(cache)
 	if err != nil {
 		return false
@@ -323,18 +385,44 @@ func (s *Server) serveCachedThumbnail(w http.ResponseWriter, r *http.Request, ca
 	if beforeServe != nil {
 		beforeServe()
 	}
-	serveJPEG(w, r, f, etag)
+	ext := filepath.Ext(cache)
+	if ext == ".mp4" {
+		if progressiveVideoRequest(r) {
+			// With a 206 response Chrome can wait for the index at the end
+			// of a fragmented MP4 before showing even the first frame.
+			// Return the same complete 200 stream on cold and warm hovers.
+			setVideoStreamHeaders(w)
+			w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+			_, _ = io.Copy(w, f)
+			return true
+		}
+		// Regeneration after eviction must also invalidate old If-Range tags.
+		etag = mediaETag(s.cacheDir, etag, st, "encoded-clip")
+	} else if scene, ok := s.cacheStore.videoScene(sceneKey); ok && scene.length > 0 {
+		// Chrome reports only the buffered length of a growing fragmented MP4.
+		w.Header().Set("X-Gallery-Preview-Seconds", strconv.FormatFloat(scene.length, 'f', 3, 64))
+	}
+	servePreview(w, r, f, etag, ext)
 	return true
 }
 
-func serveJPEG(w http.ResponseWriter, r *http.Request, data io.ReadSeeker, etag string) {
-	w.Header().Set("Content-Type", "image/jpeg")
+func servePreview(w http.ResponseWriter, r *http.Request, data io.ReadSeeker, etag, ext string) {
+	contentType := "image/jpeg"
+	if ext == ".mp4" {
+		contentType = "video/mp4"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	setMediaValidator(w, etag)
-	http.ServeContent(w, r, "preview.jpg", time.Time{}, data)
+	http.ServeContent(w, r, "preview"+ext, time.Time{}, data)
 }
 
-func (s *Server) makeThumbnail(r *http.Request, name string, f *os.File, kind string, width, quality int) ([]byte, error) {
+func serveJPEG(w http.ResponseWriter, r *http.Request, data io.ReadSeeker, etag string) {
+	servePreview(w, r, data, etag, ".jpg")
+}
+
+func (s *Server) makeThumbnail(r *http.Request, name string, f *os.File, opts thumbnailOptions) ([]byte, error) {
+	kind, width, quality := opts.kind, opts.width, opts.quality
 	ext := strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")
 	if kind == "resize" && !s.boolOpt(r, "image_resize_use_imagemagick") {
 		// Inspect and decode the same private bytes. An in-place host filesystem
@@ -386,7 +474,7 @@ func (s *Server) makeThumbnail(r *http.Request, name string, f *os.File, kind st
 	if (kind == "resize" || kind == "convert") && (!imageExtension(ext) || ext == "svg") {
 		return nil, errors.New("Unsupported raster image")
 	}
-	return s.externalThumbnail(r, name, f, kind, width, quality)
+	return s.externalThumbnail(r, name, f, opts)
 }
 
 func thumbnailDimensions(w, h, width int) (int, int) {
@@ -512,9 +600,10 @@ func (s *Server) validateNativeImageMemory(r *http.Request, sw, sh, dw, dh int) 
 	return nil
 }
 
-func (s *Server) externalThumbnail(r *http.Request, name string, f *os.File, kind string, width, quality int) ([]byte, error) {
-	// A private snapshot prevents external codecs from following user-controlled
-	// symlinks or interpreting a filename as a command/URL. Never invoke a shell.
+func (s *Server) externalThumbnail(r *http.Request, name string, f *os.File, opts thumbnailOptions) ([]byte, error) {
+	kind, width, quality := opts.kind, opts.width, opts.quality
+	// Never pass user-controlled paths to external codecs. Video tools can seek
+	// directly on an inherited descriptor. Other codecs use a private snapshot.
 	dir, err := os.MkdirTemp(s.stateDir, "media-*")
 	if err != nil {
 		return nil, err
@@ -527,6 +616,9 @@ func (s *Server) externalThumbnail(r *http.Request, name string, f *os.File, kin
 	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeout)*time.Second)
 	defer cancel()
 	ext := strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")
+	if kind == "video_thumb" || kind == "video_preview" {
+		return s.videoPreview(ctx, r, dir, ext, f, opts)
+	}
 	in := filepath.Join(dir, "input."+ext)
 	out := filepath.Join(dir, "output.jpg")
 	copyFile, err := os.OpenFile(in, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -549,16 +641,6 @@ func (s *Server) externalThumbnail(r *http.Request, name string, f *os.File, kin
 	switch kind {
 	case "pdf_thumb":
 		cmd = exec.CommandContext(ctx, "pdftoppm", "-f", "1", "-singlefile", "-scale-to", strconv.Itoa(width), "-jpeg", "-jpegopt", fmt.Sprintf("quality=%d", quality), in, filepath.Join(dir, "output"))
-	case "video_thumb":
-		format := map[string]string{"mp4": "mov", "m4v": "mov", "m4p": "mov", "mov": "mov", "webm": "matroska", "mkv": "matroska", "avi": "avi", "ogv": "ogg", "ogg": "ogg", "wmv": "asf", "mpg": "mpeg", "mpeg": "mpeg"}[ext]
-		if format == "" {
-			return nil, errors.New("Unsupported video container; remote URL thumbnails are disabled")
-		}
-		app := s.strOpt(r, "ffmpeg_path")
-		if app == "" {
-			app = "ffmpeg"
-		}
-		cmd = exec.CommandContext(ctx, app, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file,pipe", "-f", format, "-i", in, "-frames:v", "1", "-an", "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", width, width), "-y", out)
 	case "resize", "convert":
 		coder := rasterCoder(ext)
 		if coder == "" {
@@ -764,7 +846,7 @@ func (s *Server) folderPreview(w http.ResponseWriter, r *http.Request, p Params)
 			kind = "resize"
 		} else if ext == "pdf" {
 			kind = "pdf_thumb"
-		} else if strings.Contains(",mp4,m4v,mov,webm,mkv,avi,ogv,wmv,", ","+ext+",") {
+		} else if videoFormats[ext] != "" && ext != "ogg" {
 			kind = "video_thumb"
 		}
 		if kind == "" {

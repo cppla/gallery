@@ -52,12 +52,12 @@ docker run -d --restart=unless-stopped --init \
   -e GALLERY_MAX_REQUEST_BYTES=21474836480 \
   -e GALLERY_UPLOAD_RESUME_MAX_BYTES=21474836480 \
   -e GALLERY_MEDIA_MAX_FILESIZE=21474836480 \
-  -e GALLERY_MEDIA_CONCURRENCY=1 \
+  -e GALLERY_MEDIA_CONCURRENCY=2 \
   -e GALLERY_IMAGE_RESIZE_MEMORY_LIMIT=4096 \
   cppla/gallery:latest && unset GALLERY_PASSWORD
 ```
 
-这组参数将单文件、单次请求体、全局续传预留额度都设为 **20 GiB**。登录后网页自动对大于 8 MiB 的文件分片，单个 20 GiB 文件需要全部续传额度。普通 multipart 请求还包含表单开销，其中的文件需略小于 20 GiB。视频封面处理上限为 20 GiB，一次处理 1 项媒体任务，单个栅格图片处理任务的内存预算为 4096 MiB。其他参数见[功能与配置清单](features.md)。
+这组参数将单文件、单次请求体、全局续传预留额度都设为 **20 GiB**。登录后网页自动对大于 8 MiB 的文件分片，单个 20 GiB 文件需要全部续传额度。普通 multipart 请求还包含表单开销，其中的文件需略小于 20 GiB。视频封面和悬停预览支持最大 20 GiB 的源文件。示例允许同时处理 2 项媒体任务，单个栅格图片任务的内存预算为 4096 MiB。内存较小的主机可以将并发改为 1。其他参数见[功能与配置清单](features.md)。
 
 使用相同的 `/data` 挂载、容器内路径和管理员账户后，原相册、媒体缓存、回收站、续传分片和磁力任务都随资料保留。新容器使用自己的 `/tmp/gallery-state` 保存运行时设置和媒体处理临时文件。此示例由环境变量提供账户，并关闭网页设置和账户管理。升级后需重新登录。
 

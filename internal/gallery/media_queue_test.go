@@ -17,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -25,7 +26,7 @@ func waitMediaQueue(t *testing.T, scheduler *mediaScheduler, want int) {
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		scheduler.mu.Lock()
-		waiting := scheduler.waiting
+		waiting := len(scheduler.waiting)
 		scheduler.mu.Unlock()
 		if waiting == want {
 			return
@@ -35,6 +36,104 @@ func waitMediaQueue(t *testing.T, scheduler *mediaScheduler, want int) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+}
+
+func TestMediaQueueOldestRunnableFirst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newMediaScheduler(2, 4, time.Minute)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		type result struct {
+			name    string
+			release func()
+			err     error
+		}
+		done := make(chan result, 8)
+		queue := func(name, key string) {
+			go func() {
+				release, err := s.acquire(ctx, key)
+				done <- result{name, release, err}
+			}()
+			synctest.Wait() // The request has acquired a lease or joined the queue.
+		}
+		next := func(name string) func() {
+			t.Helper()
+			synctest.Wait()
+			select {
+			case got := <-done:
+				if got.err != nil || got.name != name {
+					t.Fatalf("next lease = %s (%v), want %s", got.name, got.err, name)
+				}
+				return got.release
+			default:
+				t.Fatalf("no lease handed to %s", name)
+				return nil
+			}
+		}
+		queue("A", "a")
+		queue("B", "b")
+		a, b := next("A"), next("B")
+		queue("A1", "a")
+		queue("A2", "a")
+		queue("C", "c")
+		queue("D", "d")
+		b()
+		queue("E", "e") // A new arrival cannot take the released slot ahead of C.
+		c := next("C")
+		a()
+		a1 := next("A1")
+		c()
+		d := next("D") // A2 cannot run alongside A1.
+		a1()
+		a2 := next("A2")
+		a1() // A second release must not drop the new lease for the same key.
+		synctest.Wait()
+		if len(done) != 0 {
+			t.Fatal("released an active lease twice")
+		}
+		d()
+		e := next("E")
+		a2()
+		e()
+	})
+}
+
+func TestMediaQueueCancellationDuringHandoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newMediaScheduler(1, 2, time.Minute)
+		s.active["held"] = true
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		errs := make(chan error, 1)
+		go func() {
+			_, err := s.acquire(ctx, "cancelled")
+			errs <- err
+		}()
+		synctest.Wait()
+		got := make(chan func(), 1)
+		go func() {
+			release, _ := s.acquire(context.Background(), "next")
+			got <- release
+		}()
+		synctest.Wait()
+		// Cancel while the waiter cannot remove itself, forcing the grant to
+		// race with cancellation. The slot must still pass to the next request.
+		s.mu.Lock()
+		cancel()
+		s.releaseLocked("held")
+		s.mu.Unlock()
+		if err := <-errs; !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled waiter: %v", err)
+		}
+		release := <-got
+		if release == nil {
+			t.Fatal("cancelled waiter retained a decoder lease")
+		}
+		release()
+		if len(s.waiting) != 0 || len(s.active) != 0 {
+			t.Fatal("queue did not drain")
+		}
+	})
 }
 
 func mediaQueueConfig(t *testing.T) Config {
@@ -62,7 +161,12 @@ func TestMediaQueueSameKeyUsesOneDecoder(t *testing.T) {
 			c := mediaQueueConfig(t)
 			c.Options["image_resize_cache"] = cacheEnabled
 			var data bytes.Buffer
-			if err := jpeg.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+			// A black frame would intentionally ask the decoder for another scene.
+			frame := image.NewGray(image.Rect(0, 0, 2, 2))
+			for i := range frame.Pix {
+				frame.Pix[i] = 128
+			}
+			if err := jpeg.Encode(&data, frame, nil); err != nil {
 				t.Fatal(err)
 			}
 			fixture := filepath.Join(c.StateDir, "fixture.jpg")

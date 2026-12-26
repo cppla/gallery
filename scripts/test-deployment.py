@@ -348,6 +348,9 @@ def run_checks(s, data, media_required):
     status,headers,body=s.api('file',method='GET',file='sample.pdf',pdf_thumb='1',resize='320');s.expect('PDF thumbnail',status==200 and headers.get('Content-Type','').startswith('image/') if media_required else status in (200,400,503),f'HTTP {status}')
     if (data/'sample.mp4').exists():
         status,headers,body=s.api('file',method='GET',file='sample.mp4',video_thumb='1',resize='320');s.expect('video thumbnail',status==200 and headers.get('Content-Type','').startswith('image/'),f'HTTP {status}')
+        if media_required:
+            status,headers,body=s.api('file',method='GET',file='sample.mp4',video_preview='1')
+            s.expect('video hover preview',status==200 and headers.get('Content-Type')=='video/mp4' and body[4:8]==b'ftyp',f'HTTP {status}')
     test_session_and_users(s)
     settings=s.json_ok('settings load',s.api('settings',load=True));s.expect('settings use JSON objects',isinstance(settings.get('default'),dict))
     s.json_ok('settings persist',s.api('settings',is_default=True,data={'layout':'rows'}))

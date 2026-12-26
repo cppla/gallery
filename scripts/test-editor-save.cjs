@@ -123,6 +123,46 @@ async function checkEditor(config) {
       }};
     };
 
+    const editorFocused = () => editor.evaluate(node => document.activeElement === node);
+    await open('a.txt');
+    assert.equal(await editorFocused(), false, 'preview does not focus the editor');
+    for (const key of ['Tab', 'Shift+Tab']) {
+      await editor.focus();
+      await editor.evaluate(node => node.setSelectionRange(1, 5));
+      await page.keyboard.press(key);
+      assert.equal(await editor.inputValue(), 'original a.txt', key + ' preserves selected text');
+      assert.equal(await editorFocused(), false, key + ' moves focus out of the editor');
+    }
+    await closeClean();
+    checks.push('Tab and Shift+Tab leave selected text intact without marking the preview dirty');
+
+    const editText = async () => {
+      await page.getByRole('article', {name:'a.txt', exact:true}).locator('.file-menu-button').click();
+      await page.getByRole('menuitem', {name:'编辑文本', exact:true}).click();
+      await editor.waitFor();
+    };
+    const nextFile = page.locator('#viewer-next');
+    await page.route('**/api/load_text_file', async route => {
+      await nextFile.focus();
+      await route.continue();
+    }, {times:1});
+    await editText();
+    assert.ok(await nextFile.evaluate(node => document.activeElement === node));
+    await closeClean();
+    checks.push('a loading editor respects focus moved to viewer controls');
+
+    await editText();
+    assert.ok(await editorFocused(), 'explicit editing is ready for keyboard input');
+    await editor.evaluate(node => node.setSelectionRange(3, 3));
+    await page.keyboard.press('Tab');
+    assert.ok(await editorFocused());
+    assert.equal(await editor.inputValue(), 'ori  ginal a.txt');
+    assert.deepEqual(await editor.evaluate(node => [node.selectionStart, node.selectionEnd]), [5, 5]);
+    assert.match(await status.innerText(), /未保存/);
+    await save(); await saved(); await closeClean();
+    assert.equal(await read(folder + '/a.txt'), 'ori  ginal a.txt');
+    checks.push('explicit editing focuses the text and Tab at a caret inserts two savable spaces');
+
     await open('a.txt'); await editor.fill('ordinary save'); await save(); await saved(); await closeClean();
     assert.equal(await read(folder + '/a.txt'), 'ordinary save');
     checks.push('ordinary save persists exact text and permits closing');
@@ -292,6 +332,16 @@ async function checkEditor(config) {
       await closeClean();
       checks.push(entry.name + ': unsupported encoding is explained, edit is blocked and original bytes remain downloadable');
     }
+    await page.locator('#language-select').selectOption('en');
+    await page.locator('html[lang="en"] #gallery-app').waitFor();
+    await open('utf8.txt');
+    await editor.fill('English save · 中文');
+    await status.filter({hasText:/^Unsaved changes/}).waitFor();
+    await page.getByRole('button', {name:'Save text', exact:true}).click();
+    await status.filter({hasText:/^Saved · \d{1,2}:\d{2}/}).waitFor();
+    await closeClean();
+    assert.equal(await read(encodingFolder + '/utf8.txt'), 'English save · 中文');
+    checks.push('the English editor shows unsaved changes and a timestamped save confirmation');
     assert.deepEqual(errors, []);
     return {status:'passed', checks, check_count:checks.length, runtime:config.runtime,
       source_sha256:config.source_sha256, artifact_sha256:config.artifact_sha256};

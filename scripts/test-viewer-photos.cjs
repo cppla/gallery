@@ -195,6 +195,8 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
       await rotate.tap();
       await expectPortraitFit(turned);
     }
+    assert.match(await photo.evaluate(img => img.style.transform), /rotate\(360deg\)/);
+    assert.match(await page.locator("#viewer-status").textContent(), / · 0° · /);
     record("rotation fits the entire portrait at each quarter turn, after a screen rotation and after zooming back out");
 
     await swipe(-90, 5);
@@ -232,10 +234,14 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     await page.mouse.move(x, y);
     await page.mouse.wheel(0, -80);
     await expectZoomAt(1.1);
+    await page.mouse.wheel(0, 80);
+    await expectZoomAt(1);
+    await page.mouse.dblclick(x, y);
+    await expectZoomAt(2);
     await page.mouse.dblclick(x, y);
     await expectZoomAt(1);
     assert.equal(await viewerTitle(), "03.png");
-    record("double tapping and wheel zoom keep the inspected detail under the finger or pointer, and a second double tap fits the photo");
+    record("wheel zoom returns to fit without drift and double-click zooms in at the same detail");
     const pair = (centerX, centerY, radius) => [
       { id: 1, x: centerX - radius, y: centerY }, { id: 2, x: centerX + radius, y: centerY },
     ];
@@ -353,8 +359,17 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     ]);
     await page.getByText("正在加载照片…", { exact: true }).waitFor();
     await play.tap();
+    // The image disappears mid-gesture. Lift over the toolbar, outside the stage.
+    const pendingBox = await photo.boundingBox();
+    const drag = { x: pendingBox.x + pendingBox.width / 2, y: pendingBox.y + pendingBox.height / 2 };
+    await touch("touchStart", [drag]);
+    await touch("touchMove", [{ x: drag.x, y: drag.y - 20 }]);
+    assert.equal(await page.locator("#viewer-stage.photo-gesture").count(), 1);
     await pending.fulfill({ status: 404 });
     await page.locator("#viewer-stage .unsupported").waitFor();
+    await touch("touchMove", [{ x: drag.x, y: pendingBox.y - 20 }]);
+    await touch("touchEnd", []);
+    assert.equal(await page.locator("#viewer-stage.photo-gesture").count(), 0);
     assert.equal(await page.locator("#viewer-stage .viewer-loading").count(), 0);
     await page.waitForFunction(() => document.getElementById("viewer-title").textContent === "02.tiff");
     await pause.tap();
@@ -434,6 +449,25 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal(await viewerTitle(), "02.tiff", "automatic playback resumes on the displayed photo");
     record("a phone can swipe backwards across a slideshow tick without losing the gesture or skipping a photo");
 
+    await page.locator("#viewer-stage > img:not(.photo-pending)").waitFor();
+    const pickBox = await pick.boundingBox();
+    await page.clock.fastForward(interval - 1);
+    await touch("touchStart", [{ x: pickBox.x + pickBox.width / 2, y: pickBox.y + pickBox.height / 2 }]);
+    await page.clock.fastForward(1);
+    await touch("touchEnd", []);
+    assert.equal(await viewerTitle(), "02.tiff");
+    assert.equal(await pick.getAttribute("aria-pressed"), "true");
+    await play.tap();
+    await pick.focus();
+    await page.clock.fastForward(interval - 1);
+    await page.keyboard.down("Space");
+    await page.clock.fastForward(1);
+    await page.keyboard.up("Space");
+    assert.equal(await viewerTitle(), "02.tiff");
+    assert.equal(await pick.getAttribute("aria-pressed"), "false");
+    assert.ok(await play.isVisible());
+    record("holding Select across a slideshow tick by touch or Space acts on the photo that was visible when pressed");
+
     await page.clock.resume();
     await page.locator("#viewer-close").tap();
     await page.locator("#viewer").waitFor({ state: "hidden" });
@@ -460,6 +494,8 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal(await page.evaluate(() => window.photoSwipeHandled), true,
       "photo swipe must suppress a native fling before the next toolbar tap");
     assert.equal(await viewerTitle(), "04.tiff");
+    assert.ok(await zoom.isEnabled());
+    assert.ok(await rotate.isEnabled());
     record("a damaged photo keeps its original download and supports swiping forward and back on mobile");
 
     await page.setViewportSize({ width: 320, height: 640 });
@@ -505,6 +541,8 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     await retryCard.tap();
     const retry = unavailable.getByRole("button", { name: "重新加载照片" });
     await retry.waitFor();
+    assert.ok(await zoom.isDisabled());
+    assert.ok(await rotate.isDisabled());
     await page.locator("#viewer-select").tap();
     const entry = await page.evaluate(() => [location.href, history.length]);
     await page.waitForFunction(() => document.querySelector("#viewer-info").textContent.includes("800 × 400"));
@@ -513,6 +551,8 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     await page.waitForFunction(() => document.querySelector("#viewer-stage > img")?.naturalWidth === 400 &&
       document.querySelector("#viewer-info").textContent.includes("400 × 800"));
     assert.equal(await viewerTitle(), retryName);
+    assert.ok(await zoom.isEnabled());
+    assert.ok(await rotate.isEnabled());
     assert.equal(await page.locator("#viewer-select").getAttribute("aria-pressed"), "true");
     assert.deepEqual(await page.evaluate(() => [location.href, history.length]), entry);
     assert.equal(retryRequests.length, 2);
@@ -692,7 +732,10 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
       document.addEventListener("touchmove", event => { window.panoramaTouchHandled = event.defaultPrevented; },
         { once: true, passive: true });
     });
+    await play.tap();
+    await pause.waitFor();
     await touch("touchStart", pair(px, py, 25));
+    assert.ok(await play.isVisible(), "touching a panorama pauses the slideshow before the next slide");
     await touch("touchMove", pair(px, py, 50));
     const magnified = await camera();
     assert.ok(Math.abs(initialCamera.zoom / magnified.zoom - 2) < 0.01);
@@ -707,8 +750,23 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal((await camera()).zoom, initialCamera.zoom);
     assert.equal(await page.evaluate(() => window.panoramaTouchHandled), true,
       "panorama gestures must suppress a native fling before the next toolbar tap");
+    // Dispatch individual steps so the browser cannot coalesce wheel events.
+    const wheelTwice = deltaY => canvas.evaluate((c, deltaY) => {
+      for (let i = 0; i < 2; i++) c.dispatchEvent(new WheelEvent("wheel", { deltaY, cancelable: true }));
+    }, deltaY);
+    await play.tap();
+    await pause.waitFor();
+    await wheelTwice(-80);
+    assert.ok(await play.isVisible(), "wheel zoom pauses the slideshow in a panorama");
+    assert.ok(Math.abs(initialCamera.zoom / (await camera()).zoom - 1.21) < 0.001);
+    await wheelTwice(80);
+    assert.deepEqual(await camera(), { ...panned, zoom: initialCamera.zoom });
+    await play.tap();
+    await pause.waitFor();
     await zoom.tap();
+    assert.ok(await play.isVisible(), "toolbar zoom pauses the slideshow in a panorama");
     assert.ok(Math.abs((await camera()).zoom - magnified.zoom) < 0.01);
+    record("touch, wheel and toolbar zoom each pause a slideshow restarted in a panorama");
     await exit.tap();
     await photo.waitFor();
     assert.ok(await rotate.isEnabled());

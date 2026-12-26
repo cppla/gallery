@@ -3,6 +3,7 @@ package gallery
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -24,66 +25,76 @@ var (
 type mediaScheduler struct {
 	mu         sync.Mutex
 	active     map[string]bool
-	waiting    int
+	waiting    []*mediaWaiter
 	concurrent int
 	capacity   int
 	wait       time.Duration
-	changed    chan struct{}
+}
+
+type mediaWaiter struct {
+	key   string
+	ready chan struct{}
 }
 
 func newMediaScheduler(concurrent, capacity int, wait time.Duration) *mediaScheduler {
-	return &mediaScheduler{active: make(map[string]bool), concurrent: concurrent, capacity: capacity, wait: wait, changed: make(chan struct{})}
+	return &mediaScheduler{active: make(map[string]bool), concurrent: concurrent, capacity: capacity, wait: wait}
 }
 
 func (s *mediaScheduler) acquire(ctx context.Context, key string) (func(), error) {
+	s.mu.Lock()
 	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
-	s.mu.Lock()
 	if len(s.active) < s.concurrent && !s.active[key] {
 		s.active[key] = true
 		s.mu.Unlock()
 		return s.lease(key), nil
 	}
-	if s.waiting >= s.capacity {
+	if len(s.waiting) >= s.capacity {
 		s.mu.Unlock()
 		return nil, errMediaQueueFull
 	}
-	s.waiting++
-	changed := s.changed
-	s.mu.Unlock()
+	w := &mediaWaiter{key: key, ready: make(chan struct{})}
+	s.waiting = append(s.waiting, w)
 	deadline := time.Now().Add(s.wait)
-	timer := time.NewTimer(s.wait)
+	s.mu.Unlock()
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
-	for {
-		var err error
-		select {
-		case <-ctx.Done():
-			err = ctx.Err()
-		case <-timer.C:
-			err = errMediaQueueWait
-		case <-changed:
-		}
-		s.mu.Lock()
-		if err == nil {
-			err = ctx.Err()
-		}
-		if err == nil && !time.Now().Before(deadline) {
-			err = errMediaQueueWait
-		}
-		if err != nil {
-			s.waiting--
-			s.mu.Unlock()
-			return nil, err
-		}
-		if len(s.active) < s.concurrent && !s.active[key] {
-			s.waiting--
-			s.active[key] = true
-			s.mu.Unlock()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	case <-w.ready:
+		if ctx.Err() == nil && time.Now().Before(deadline) {
 			return s.lease(key), nil
 		}
-		changed = s.changed
-		s.mu.Unlock()
+	}
+	s.mu.Lock()
+	if i := slices.Index(s.waiting, w); i >= 0 {
+		s.waiting = slices.Delete(s.waiting, i, i+1)
+	} else {
+		// A release reserved this slot just as the request expired.
+		s.releaseLocked(key)
+	}
+	s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, errMediaQueueWait
+}
+
+// Hand off one freed slot before unlocking so new arrivals cannot jump the
+// queue. A duplicate of a busy key keeps its place without blocking other keys.
+func (s *mediaScheduler) releaseLocked(key string) {
+	delete(s.active, key)
+	for i, w := range s.waiting {
+		if s.active[w.key] {
+			continue
+		}
+		s.waiting = slices.Delete(s.waiting, i, i+1)
+		s.active[w.key] = true
+		close(w.ready)
+		return
 	}
 }
 
@@ -92,9 +103,7 @@ func (s *mediaScheduler) lease(key string) func() {
 	return func() {
 		once.Do(func() {
 			s.mu.Lock()
-			delete(s.active, key)
-			close(s.changed)
-			s.changed = make(chan struct{})
+			s.releaseLocked(key)
 			s.mu.Unlock()
 		})
 	}

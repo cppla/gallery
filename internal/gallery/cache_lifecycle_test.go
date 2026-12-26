@@ -99,6 +99,53 @@ func TestMediaCacheLifecycleReservesBytesAcrossReaders(t *testing.T) {
 	}
 }
 
+func TestMediaCacheLifecycleVideoPreviewsShareBudget(t *testing.T) {
+	m := lifecycleCache(t, 10, time.Hour)
+	still := lifecycleName(m, 1, false)
+	clip := strings.TrimSuffix(still, ".jpg") + ".mp4"
+	if err := m.write(still, []byte("jpeg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.write(clip, []byte("motion")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := newMediaCacheStore(m.cacheDir, 10, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Close()
+	if stats := cache.stats(); !stats.ScanComplete || stats.Files != 2 || stats.Bytes != 10 {
+		t.Fatalf("restart did not account for both previews: %+v", stats)
+	}
+	f, release, err := cache.open(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if err := cache.write(lifecycleName(cache, 2, false), []byte("large")); !errors.Is(err, errMediaCacheUnavailable) {
+		t.Fatalf("active clip lost its reservation: %v", err)
+	}
+	if data, err := os.ReadFile(still); err != nil || string(data) != "jpeg" {
+		t.Fatalf("failed write evicted the still: %q %v", data, err)
+	}
+	if n, err := cache.clear(false); err != nil || n != 1 {
+		t.Fatalf("clear while streaming: removed=%d err=%v", n, err)
+	}
+	if data, err := io.ReadAll(f); err != nil || string(data) != "motion" {
+		t.Fatalf("active clip: %q %v", data, err)
+	}
+	release()
+	if n, err := cache.clear(false); err != nil || n != 1 {
+		t.Fatalf("clear after playback: removed=%d err=%v", n, err)
+	}
+	if stats := cache.stats(); stats.Bytes != 0 || stats.Files != 0 {
+		t.Fatalf("cleanup accounting: %+v", stats)
+	}
+}
+
 func TestMediaCacheLifecycleStartupExpirationAndScope(t *testing.T) {
 	state := t.TempDir()
 	write := func(name string) string {
@@ -113,15 +160,20 @@ func TestMediaCacheLifecycleStartupExpirationAndScope(t *testing.T) {
 		return full
 	}
 	old := write("images/" + strings.Repeat("a", 64) + ".jpg")
+	oldClip := write("images/" + strings.Repeat("a", 64) + ".mp4")
 	stamp := time.Now().Add(-2 * time.Hour)
-	if err := os.Chtimes(old, stamp, stamp); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{old, oldClip} {
+		if err := os.Chtimes(name, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
 	temp := write("images/.preview-" + strings.Repeat("b", 64))
 	legacyTemp := write("metadata/.preview-1234567890")
 	fresh := write("metadata/" + strings.Repeat("c", 64) + ".json")
 	keep := []string{
 		write("runtime.json"), write("cache/zip/task.zip"), write("images/photo.jpg"),
+		write("images/clip.mp4"), write("metadata/" + strings.Repeat("f", 64) + ".mp4"),
+		write("images/" + strings.Repeat("z", 64) + ".mp4"), write("images/" + strings.Repeat("a", 64) + ".mov"),
 		write("images/nested/" + strings.Repeat("d", 64) + ".jpg"), write("originals/photo.jpg"),
 	}
 	link := filepath.Join(state, "images", strings.Repeat("e", 64)+".jpg")
@@ -133,7 +185,7 @@ func TestMediaCacheLifecycleStartupExpirationAndScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	for _, name := range []string{old, temp, legacyTemp} {
+	for _, name := range []string{old, oldClip, temp, legacyTemp} {
 		if _, err := os.Stat(name); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("stale managed file survived: %s %v", name, err)
 		}

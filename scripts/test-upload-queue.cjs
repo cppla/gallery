@@ -354,6 +354,19 @@ async function checkUploadRefresh(browser, service) {
     await select(names[1]).check();
     await page.locator("#file-input").setInputFiles(fixture("keep-uploaded.txt"));
     await gate.count(1);
+    await page.locator("#upload-close").click();
+    await page.locator("#more-button").click();
+    await page.getByRole("menuitem", { name: "查看上传队列" }).click();
+    assert.ok(await page.locator("#upload-close").evaluate(button => button === document.activeElement));
+    await page.keyboard.press("Delete");
+    assert.ok(await page.locator("#form-dialog").isHidden());
+    await page.keyboard.press("Escape");
+    assert.ok(await page.locator("#upload-panel").isHidden());
+    assert.ok(await page.locator("#more-button").evaluate(button => button === document.activeElement));
+    assert.ok(await select(names[0]).isChecked());
+    assert.ok(await select(names[1]).isChecked());
+    assert.equal(gate.held().length, 1);
+    record("queue shortcuts leave album picks alone and Escape returns to More without cancelling uploads");
     await fs.unlink(path.join(folder, names[1]));
 
     let listing;
@@ -421,6 +434,96 @@ async function checkUploadRefresh(browser, service) {
   });
 }
 
+async function holdFolderRead(page, source) {
+  // Keep the native read pending while the user navigates or chooses more files.
+  await page.evaluate(() => {
+    document.addEventListener("drop", e => {
+      const entry = e.dataTransfer.items[0].webkitGetAsEntry();
+      const proto = Object.getPrototypeOf(entry.createReader());
+      const read = proto.readEntries;
+      proto.readEntries = function (...args) {
+        proto.readEntries = read;
+        window.finishDirectoryRead = fail => fail ? args[1](new Error("Controlled read failure")) : read.apply(this, args);
+      };
+    }, { capture: true, once: true });
+  });
+  const session = await page.context().newCDPSession(page);
+  const drag = { x: 650, y: 240, data: { items: [], files: [source], dragOperationsMask: 1 } };
+  for (const type of ["dragEnter", "dragOver", "drop"])
+    await session.send("Input.dispatchDragEvent", { type, ...drag });
+  await session.detach();
+  await page.waitForFunction(() => typeof window.finishDirectoryRead === "function");
+}
+
+async function checkSlowFolderOverwrite(browser, service) {
+  const dir = "capture", sibling = "capture-next", name = "photo.txt";
+  const source = path.join(path.dirname(service.data), "slow-drop", dir);
+  await fs.mkdir(source, { recursive: true });
+  await fs.writeFile(path.join(source, name), "earlier drop");
+  for (const folder of [dir, sibling]) await fs.mkdir(path.join(service.data, folder));
+  const select = async (page, folder, contents) => {
+    await page.locator("#directory-tree").getByText(folder, { exact: true }).click();
+    await page.waitForFunction(folder => document.getElementById("folder-name").textContent === folder, folder);
+    await page.locator("#file-input").setInputFiles(fixture(name, contents));
+  };
+  await browserSession(browser, service, async (page, gate) => {
+    await holdFolderRead(page, source);
+    await select(page, dir, "later selection");
+    assert.deepEqual(await statuses(page), ["等待中"]);
+    await select(page, sibling, "independent");
+    await gate.count(1);
+    await gate.release(gate.requests[0]);
+    await verifyFile(service, sibling + "/" + name, "independent");
+    await verifyAbsent(service, dir + "/" + name);
+    await page.evaluate(() => window.finishDirectoryRead());
+    await gate.count(2);
+    await gate.release(gate.requests[1]);
+    await verifyFile(service, dir + "/" + name, "earlier drop");
+    await gate.count(3);
+    await gate.release(gate.requests[2]);
+    await terminal(page, 3);
+    await verifyFile(service, dir + "/" + name, "later selection");
+    record("a slow drop preserves same-target overwrite order while a sibling album uploads immediately");
+  });
+  await browserSession(browser, service, async (page, gate) => {
+    await holdFolderRead(page, source);
+    await select(page, dir, "after read failure");
+    assert.deepEqual(await statuses(page), ["等待中"]);
+    await page.evaluate(() => window.finishDirectoryRead(true));
+    await gate.count(1);
+    await gate.release(gate.requests[0]);
+    await terminal(page, 1);
+    await verifyFile(service, dir + "/" + name, "after read failure");
+    record("a failed directory read releases the waiting upload");
+  });
+  for (const cancel of [false, true]) {
+    await browserSession(browser, service, async (page, gate) => {
+      await holdFolderRead(page, source);
+      const other = cancel ? "pause-cancel.txt" : "pause-finish.txt";
+      await page.locator("#file-input").setInputFiles(fixture(other));
+      await gate.count(1);
+      const pause = page.locator("#upload-pause");
+      await pause.click();
+      if (cancel) {
+        await row(page, other).getByRole("button", { name: "取消上传", exact: true }).click();
+        await gate.cancel(gate.requests[0]);
+      } else await gate.release(gate.requests[0]);
+      await terminal(page, 1);
+      assert.ok(await pause.isVisible());
+      assert.equal(await pause.innerText(), "继续");
+      await page.evaluate(() => window.finishDirectoryRead());
+      await row(page, dir + "/" + name).getByText("等待中", { exact: true }).waitFor();
+      assert.equal(gate.requests.length, 1);
+      await pause.click();
+      await gate.count(2);
+      await gate.release(gate.requests[1]);
+      await terminal(page, 2);
+      await verifyFile(service, dir + "/" + name, "earlier drop");
+      record("a folder still being read stays paused when the last visible upload " + (cancel ? "is cancelled" : "finishes"));
+    });
+  }
+}
+
 async function checkFolderDropDestination(browser, service) {
   const original = "drop-here", next = "browse-next", folder = "camera", name = "dusk.png";
   const source = path.join(path.dirname(service.data), "drop-fixture", folder);
@@ -439,24 +542,16 @@ async function checkFolderDropDestination(browser, service) {
     assert.equal(await page.getByRole("menuitem", { name: "选择全部", exact: true }).count(), 0);
     await page.keyboard.press("Escape");
     record("empty albums omit the select-all menu action");
-    await page.evaluate(() => {
-      // Hold the native directory read so navigation happens between drop and enqueue.
-      document.addEventListener("drop", e => {
-        const entry = e.dataTransfer.items[0].webkitGetAsEntry();
-        const proto = Object.getPrototypeOf(entry.createReader());
-        const read = proto.readEntries;
-        proto.readEntries = function (...args) {
-          proto.readEntries = read;
-          window.finishDirectoryRead = () => read.apply(this, args);
-        };
-      }, { capture: true, once: true });
+    const textDropPrevented = await page.locator("#search").evaluate(input => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/plain", "dusk");
+      const event = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
     });
-    const session = await page.context().newCDPSession(page);
-    const drag = { x: 650, y: 240, data: { items: [], files: [source], dragOperationsMask: 1 } };
-    for (const type of ["dragEnter", "dragOver", "drop"])
-      await session.send("Input.dispatchDragEvent", { type, ...drag });
-    await session.detach();
-    await page.waitForFunction(() => typeof window.finishDirectoryRead === "function");
+    assert.equal(textDropPrevented, false);
+    record("the upload handler leaves plain text drops in the search field to the browser");
+    await holdFolderRead(page, source);
     await open(next);
     await page.evaluate(() => window.finishDirectoryRead());
     await gate.count(1);
@@ -526,6 +621,46 @@ async function checkFolderDropDestination(browser, service) {
   });
 }
 
+async function checkPickerDestination(browser, service) {
+  const original = "picker-here", next = "picker-next";
+  await Promise.all([original, next].map(dir => fs.mkdir(path.join(service.data, dir))));
+  const folder = path.join(path.dirname(service.data), "picker-folder");
+  await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, "nested.txt"), "folder contents");
+  await browserSession(browser, service, async (page, gate) => {
+    const open = async dir => {
+      await page.locator("#directory-tree").getByText(dir, { exact: true }).click();
+      await page.waitForFunction(dir => document.getElementById("folder-name").textContent === dir, dir);
+    };
+    await open(original);
+    const [files] = await Promise.all([
+      page.waitForEvent("filechooser"), page.locator("#upload-button").click(),
+    ]);
+    await open(next);
+    await files.setFiles(fixture("picked.txt"));
+    await gate.count(1);
+    await gate.release(gate.requests[0]);
+    await terminal(page, 1);
+    await verifyFile(service, path.join(original, "picked.txt"), "picked.txt contents");
+    await verifyAbsent(service, path.join(next, "picked.txt"));
+    assert.equal(await page.locator("#folder-name").textContent(), next);
+
+    await page.locator("#more-button").click();
+    const [folders] = await Promise.all([
+      page.waitForEvent("filechooser"), page.getByRole("menuitem", { name: "上传文件夹" }).click(),
+    ]);
+    await open(original);
+    await folders.setFiles(folder);
+    await gate.count(2);
+    await gate.release(gate.requests[1]);
+    await terminal(page, 2);
+    await verifyFile(service, path.join(next, "picker-folder", "nested.txt"), "folder contents");
+    await verifyAbsent(service, path.join(original, "picker-folder"));
+    assert.equal(await page.locator("#folder-name").textContent(), original);
+    record("file and folder pickers retain the album where they opened without changing the new view");
+  });
+}
+
 async function checkPauseAndCancel(browser, service) {
   await browserSession(browser, service, async (page, gate) => {
     const names = ["pause-a.txt", "pause-b.txt", "pause-c.txt", "pause-d.txt", "pause-e.txt"];
@@ -560,25 +695,46 @@ async function checkPauseAndCancel(browser, service) {
 }
 
 async function checkRetry(browser, service) {
+  const picked = "000-retry-pick.txt";
+  await fs.writeFile(path.join(service.data, picked), "keep selected");
   await browserSession(browser, service, async (page, gate) => {
     const names = ["retry-long-a.txt", "retry-target.txt", "retry-long-b.txt"];
+    const selection = page.getByRole("article", { name: picked, exact: true }).getByRole("checkbox");
+    await selection.check();
     await page.locator("#file-input").setInputFiles(names.map((name) => fixture(name)));
     await gate.count(3);
-    await gate.fail(gate.named(names[1]));
-    await until(async () => (await row(page, names[1]).locator(".upload-row-status").textContent()) === "失败", "controlled failed upload");
-    const error = row(page, names[1]).getByText("Controlled retry fixture", { exact: true });
-    await error.waitFor();
-    await page.locator("#upload-retry").click();
-    await gate.count(4);
-    assert.equal(await error.isVisible(), false);
-    assert.equal(await page.locator("#upload-retry").isVisible(), false);
-    assert.equal(gate.requests[3].name, names[1]);
-    assert.equal(gate.named(names[0]).state, "held");
+    const target = row(page, names[1]);
+    const error = target.getByText("Controlled retry fixture", { exact: true });
+    const single = target.getByRole("button", { name: "重试上传", exact: true });
+    const batch = page.locator("#upload-retry");
+    for (const retry of [single, batch]) {
+      if (retry === batch) {
+        await page.locator("#more-button").click();
+        await page.getByRole("menuitem", { name: "查看上传队列", exact: true }).click();
+      }
+      await gate.fail(gate.named(names[1]));
+      await error.waitFor();
+      assert.equal(await target.locator(".upload-row-status").textContent(), "失败");
+      await retry.focus();
+      await page.keyboard.press("Enter");
+      await gate.count(retry === single ? 4 : 5);
+      assert.equal(gate.requests.at(-1).name, names[1]);
+      assert.equal(await error.isVisible(), false);
+      assert.equal(await single.count(), 0);
+      assert.ok(await batch.isHidden());
+      assert.ok(await page.locator("#upload-close").evaluate(button => button === document.activeElement));
+      await page.keyboard.press("Escape");
+      assert.ok(await page.locator("#upload-panel").isHidden());
+      assert.ok(await selection.isChecked());
+      assert.equal(gate.held().length, 3);
+      assert.equal(gate.named(names[0]).state, "held");
+    }
     await Promise.all(gate.held().map((entry) => gate.release(entry)));
     await terminal(page, names.length);
     assert.deepEqual(await statuses(page), Array(names.length).fill("已完成"));
     for (const name of names) await verifyFile(service, name, name + " contents");
     record("failed upload retries into a free slot while other uploads remain active");
+    record("Enter on either retry button keeps focus in the queue and Escape preserves album picks and background uploads");
   });
 }
 
@@ -639,6 +795,57 @@ async function checkMobileSingleRetry(browser, service) {
     for (const name of names) await verifyFile(service, name, name + " contents");
     record("mobile single-file retry respects pause, leaves other failed photos untouched, and also starts an idle queue");
   }, { viewport: { width: 320, height: 740 }, isMobile: true, hasTouch: true });
+}
+
+async function checkEnglishQueue(browser, service) {
+  await browserSession(browser, service, async (page, gate) => {
+    await page.locator("#language-select").selectOption("en");
+    await page.locator('html[lang="en"]').waitFor();
+    await page.setViewportSize({ width: 320, height: 740 });
+    const title = page.locator("#upload-title");
+    const input = page.locator("#file-input");
+    const names = ["ok-a.txt", "retry-en.txt", "ok-b.txt", "cancel-en.txt"];
+    await input.setInputFiles(names.map(name => fixture(name)));
+    await gate.count(3);
+    assert.equal(await title.innerText(), "Upload 0 / 4");
+    await page.locator("#upload-pause").click();
+    const queued = row(page, names[3]);
+    assert.equal(await queued.locator(".upload-row-status").innerText(), "Waiting");
+    await queued.getByRole("button", { name: "Cancel upload" }).click();
+    const failed = gate.named(names[1]);
+    failed.state = "failed";
+    await failed.route.fulfill({ status: 413, contentType: "text/html", body: "Request too large" });
+    await row(page, names[1]).getByText("Upload failed (413)", { exact: true }).waitFor();
+    assert.equal(await page.locator("#upload-pause").innerText(), "Continue");
+    assert.ok(await title.evaluate(node => node.scrollWidth <= node.clientWidth), "progress fits beside Retry and Continue");
+    await Promise.all(gate.held().map(entry => gate.release(entry)));
+    await page.getByText("2 uploaded · 1 failed · 1 cancelled", { exact: true }).waitFor();
+    assert.deepEqual(await statuses(page), ["Completed", "Failed", "Completed", "Cancelled"]);
+    await page.locator("#upload-retry").click();
+    await gate.count(4);
+    await gate.release(gate.named(names[1]));
+    await page.getByText("3 uploaded · 1 cancelled", { exact: true }).waitFor();
+    assert.doesNotMatch(await page.locator("#upload-panel").innerText(), /[\u4e00-\u9fff]/);
+    await page.locator("#upload-clear-completed").click();
+    record("English progress and mixed outcomes fit a narrow queue through pause, cancellation and retry");
+
+    const file = { name: "verify-en.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(8 * 1024 * 1024 + 1, 7) };
+    const upload = row(page, file.name);
+    let init;
+    await page.route("**/api/upload_init", route => { init = route; }, { times: 1 });
+    await page.route("**/api/upload_chunk?*", route => route.fulfill({ status: 503 }), { times: 1 });
+    await input.setInputFiles(file);
+    await until(() => init, "hash completes before the reservation request");
+    assert.equal(await upload.locator(".upload-row-status").innerText(), "Verifying 100%");
+    await init.continue();
+    await upload.getByText("Chunk upload failed (503)", { exact: true }).waitFor();
+    assert.match(await page.locator("#resume-hint").innerText(), /^Unfinished uploads \(1\)/);
+    await upload.getByRole("button", { name: "Retry upload" }).click();
+    await upload.getByText("Completed", { exact: true }).waitFor();
+    assert.equal(await title.innerText(), "Upload 1 / 1");
+    assert.ok(await page.locator("#resume-hint").isHidden());
+    record("English verification, chunk failure, resume hint and completed upload counts stay localized");
+  });
 }
 
 async function checkClearCompleted(browser, service) {
@@ -788,11 +995,15 @@ async function checkUploadReceipts(browser, service) {
   await browserSession(browser, service, async (page) => {
     const file = { name: "awaiting-resume-receipt.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(8 * 1024 * 1024 + 1, 2) };
     const upload = row(page, file.name);
-    let chunks = 0, acknowledgments = 0;
+    let chunks = 0, acknowledgments = 0, receipt;
+    await page.route("**/api/upload_ack", route => {
+      // A rejected session defers retries until reload, independent of test speed.
+      if (++acknowledgments === 1) return route.fulfill({ status: 403 });
+      receipt = route;
+    });
     page.on("request", request => {
       const pathname = new URL(request.url()).pathname;
       if (pathname === "/api/upload_chunk") chunks++;
-      if (pathname === "/api/upload_ack") acknowledgments++;
     });
     await page.route("**/api/upload_complete", route => route.fulfill(intermediatePage), { times: 1 });
     await page.locator("#file-input").setInputFiles(file);
@@ -807,8 +1018,19 @@ async function checkUploadReceipts(browser, service) {
     await upload.getByText("已完成", { exact: true }).waitFor();
     assert.equal(chunks, submitted);
     assert.equal(acknowledgments, 1);
-    assert.deepEqual(await fs.readFile(path.join(service.data, file.name)), file.buffer);
     record("an unconfirmed resumable upload keeps its received chunks and retries completion before acknowledgment");
+    await page.evaluate(() => localStorage.setItem("gallery.language", "en"));
+    await page.reload();
+    await until(() => receipt, "reloaded queue retries the pending receipt");
+    await page.locator("#resume-hint").waitFor();
+    assert.match(await page.locator("#resume-hint").innerText(), /^Saved files awaiting confirmation \(1\)/);
+    assert.ok(await page.locator("#upload-pause").isHidden());
+    await page.locator("#search").focus();
+    await receipt.continue();
+    await page.locator("#upload-panel").waitFor({ state: "hidden" });
+    assert.ok(await page.locator("#search").evaluate(input => input === document.activeElement));
+    assert.deepEqual(await fs.readFile(path.join(service.data, file.name)), file.buffer);
+    record("a receipt-only queue has no pause action and closes after confirmation");
   });
 }
 
@@ -865,6 +1087,50 @@ async function checkResumableCancellation(browser, service) {
     assert.deepEqual(await statuses(page), []);
     record("a cancelled-only queue can be cleared on a phone");
   }, mobile);
+  for (const retry of [false, true]) {
+    await browserSession(browser, service, async (page, gate) => {
+      const name = retry ? "cancel-retry.bin" : "cancel-paused.bin";
+      const other = name + ".txt", selected = { ...file, name };
+      const input = page.locator("#file-input"), pause = page.locator("#upload-pause");
+      const upload = row(page, name);
+      let chunk, cancellation, lookups = 0;
+      page.on("request", request => {
+        if (new URL(request.url()).pathname === "/api/upload_status") lookups++;
+      });
+      await page.route("**/api/upload_chunk?*", route => {
+        if (chunk || new URL(route.request().url()).searchParams.get("offset") === "0") return route.continue();
+        chunk = route;
+        if (retry) return route.fulfill({ status: 503 });
+      });
+      await input.setInputFiles(selected);
+      await until(() => chunk, "the first chunk has reached the server");
+      if (retry) {
+        await upload.getByText("失败", { exact: true }).waitFor();
+        await page.route("**/api/upload_cancel", route => route.fulfill({ status: 409 }), { times: 1 });
+        await upload.getByRole("button", { name: "取消上传", exact: true }).click();
+        await upload.getByText(/取消未完成/).waitFor();
+      } else {
+        await pause.click();
+        await upload.getByText("等待中", { exact: true }).waitFor();
+        await chunk.abort("aborted").catch(() => {});
+      }
+      await page.route("**/api/upload_cancel", route => { cancellation = route; }, { times: 1 });
+      await upload.getByRole("button", { name: retry ? "重试取消" : "取消上传", exact: true }).click();
+      await until(() => cancellation, "cancellation in flight");
+      await input.setInputFiles([selected, fixture(other)]);
+      if (!retry) await pause.click();
+      await gate.count(1);
+      await gate.release(gate.named(other));
+      await row(page, other).getByText("已完成", { exact: true }).waitFor();
+      assert.deepEqual(await statuses(page), ["正在取消", "等待中", "已完成"]);
+      await cancellation.continue();
+      await terminal(page, 3);
+      assert.deepEqual(await statuses(page), ["已取消", "已完成", "已完成"]);
+      assert.equal(lookups, 0, "a reselected file never reuses a reservation being discarded");
+      assert.deepEqual(await fs.readFile(path.join(service.data, name)), file.buffer);
+      record("reselection waits for " + (retry ? "retried" : "paused upload") + " cancellation while an independent file finishes");
+    });
+  }
   await browserSession(browser, service, async (page) => {
     const input = page.locator("#file-input");
     const offsets = [];
@@ -1073,12 +1339,15 @@ async function checkMobileControls(browser, service) {
     await checkBatchRendering(browser, service);
     await checkSameTarget(browser, service);
     await checkSameTargetAcrossDirectories(browser, service);
+    await checkSlowFolderOverwrite(browser, service);
     await checkUploadRefresh(browser, service);
     await checkFolderDropDestination(browser, service);
+    await checkPickerDestination(browser, service);
     await checkPauseAndCancel(browser, service);
     await checkRetry(browser, service);
     await checkNextBatchAfterPause(browser, service);
     await checkMobileSingleRetry(browser, service);
+    await checkEnglishQueue(browser, service);
     await checkClearCompleted(browser, service);
     await checkSubalbumUploadSearch(browser, service);
     await checkMobileQueueFeedback(browser, service);

@@ -71,6 +71,44 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
     assert.equal(await panel.isVisible(),false);
     record("mobile subalbum search retries in place, honours the photo filter and clears stale results");
 
+    const photosOnly = page.locator("#photos-only");
+    await input.fill("海边");
+    await photosOnly.tap();
+    await rows.nth(1).waitFor();
+    await photosOnly.focus();
+    for (const modifier of ["isComposing", "ctrlKey", "metaKey", "altKey"]) {
+      await photosOnly.dispatchEvent("keydown", { key: "/", [modifier]: true });
+      assert.ok(await photosOnly.evaluate(button => button === document.activeElement));
+    }
+    const querySelected = () => input.evaluate(node => document.activeElement === node &&
+      node.selectionStart === 0 && node.selectionEnd === node.value.length);
+    await photosOnly.dispatchEvent("keydown", { key: "/", code: "Digit7", shiftKey: true });
+    assert.ok(await querySelected(), "some keyboards require Shift to type a slash");
+    await input.evaluate(node => node.setSelectionRange(0, 0));
+    await photosOnly.focus();
+    await page.keyboard.press("/");
+    assert.ok(await querySelected());
+    await input.evaluate(node => {
+      node.dispatchEvent(new CompositionEvent("compositionstart"));
+      node.value = "er";
+      node.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    });
+    assert.equal(await rows.count(), 2, "uncommitted text must not replace the current results");
+    await input.evaluate(node => {
+      node.value = "2024";
+      node.dispatchEvent(new CompositionEvent("compositionend"));
+      node.dispatchEvent(new InputEvent("input"));
+    });
+    const reveal = page.getByRole("button", { name: "显示匹配的其他项目", exact: true });
+    await reveal.tap();
+    await page.getByRole("article", { name: "2024", exact: true }).waitFor();
+    assert.ok(await scope.isChecked());
+    assert.equal(await input.inputValue(), "2024");
+    assert.equal(await photosOnly.getAttribute("aria-pressed"), "false");
+    assert.ok(await reveal.isHidden());
+    await input.fill("");
+    record("slash selects the previous query, composition keeps results stable and a scoped photo search can reveal local folders");
+
     const large = path.join(root, "相机");
     const target = "IMG_0215_庙会.png";
     await fs.mkdir(large);
@@ -176,6 +214,51 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
     await page.getByRole("article", { name: sunset, exact: true }).waitFor();
     assert.equal(await page.locator("#folder-name").innerText(), trip);
     record("a renamed containing album keeps the mobile search, photo filter and history in place, and a restored album opens on retry");
+
+    await page.clock.install();
+    await page.setViewportSize({ width: 1140, height: 800 });
+    await page.goto(base + "/?dir=" + encodeURIComponent(origin));
+    await scope.check();
+    const searchURL = "**/api/search_subalbums";
+    let stalled;
+    await page.route(searchURL, route => { stalled = route; }, { times: 1 });
+    await Promise.all([page.waitForRequest(searchURL), input.fill("IMG")]);
+    await page.clock.fastForward(31000);
+    await retry.waitFor();
+    assert.equal(await page.locator("#subalbum-status").innerText(), "读取超时，请重试。");
+    await stalled.abort();
+    await retry.click();
+    const deepResult = rows.nth(100);
+    await deepResult.scrollIntoViewIfNeeded();
+    assert.ok(await deepResult.evaluate(inView));
+    const top = await page.evaluate(() => scrollY);
+    assert.ok(top > 500);
+    const refresh = page.locator("#refresh-tree");
+    await Promise.all([page.waitForResponse(searchURL), refresh.dblclick()]);
+    await deepResult.waitFor();
+    assert.ok(await deepResult.evaluate(inView));
+    assert.ok(Math.abs(await page.evaluate(() => scrollY) - top) <= 1);
+    await page.route(searchURL, route => route.fulfill({ status: 503, json: { error: "暂时无法搜索" } }), { times: 1 });
+    await refresh.click();
+    await retry.click();
+    await deepResult.waitFor();
+    assert.ok(Math.abs(await page.evaluate(() => scrollY) - top) <= 1, "retry restores the position before the outage");
+    await refresh.evaluate(button => {
+      button.click();
+      window.dispatchEvent(new WheelEvent("wheel", { deltaY: -300 }));
+      button.click();
+    });
+    await deepResult.waitFor();
+    assert.ok(!await deepResult.evaluate(inView), "scrolling during a refresh cancels pending restoration");
+    record("a stalled search retries in place and repeated refreshes preserve the result position until the user scrolls");
+
+    await page.locator("#language-select").selectOption("en");
+    await page.waitForFunction(() => document.documentElement.lang === "en");
+    await input.fill("山顶");
+    await page.getByText("1 match in subalbums", { exact: true }).waitFor();
+    await input.fill("海边");
+    await page.getByText("3 matches in subalbums", { exact: true }).waitFor();
+    record("English subalbum search distinguishes one match from multiple matches");
   } finally {
     await mobile.close();
   }

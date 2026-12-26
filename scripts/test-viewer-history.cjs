@@ -145,8 +145,11 @@ async function testDirectoryReturn(page, base, data, record) {
   await search.fill("随拍");
   await page.locator("#sort").selectOption("random");
   const photoOrder = () => page.locator("#files .file-card:not(.is-folder) .file-name").allTextContents();
+  const beforeShuffle = await photoOrder();
+  await page.getByRole("button", { name: "重新打乱", exact: true }).tap();
   const originalOrder = await photoOrder();
   assert.equal(originalOrder.length, 12);
+  assert.notDeepEqual(originalOrder, beforeShuffle);
   await card(unsortedChild).tap();
   await folderReady(unsortedChild);
   await page.goBack();
@@ -184,6 +187,46 @@ async function testDirectoryReturn(page, base, data, record) {
   await folderReady(dir);
   assert.equal(await search.inputValue(), "说明");
   record("the browser's history menu restores distinct filtered visits to the same album in both directions");
+
+  await search.fill("旅行照片");
+  await search.blur();
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await page.goBack();
+  await folderReady(unsortedChild);
+  await page.goBack();
+  await folderReady(dir);
+  assert.equal(await search.inputValue(), "随拍");
+  assert.deepEqual(await photoOrder(), updatedOrder);
+  await page.goForward();
+  await folderReady(unsortedChild);
+  await page.goForward();
+  await folderReady(dir);
+  assert.equal(await search.inputValue(), "旅行照片");
+  assert.ok(Math.abs(await page.evaluate(() => scrollY) - 1200) <= 1);
+  record("stepping through a child album keeps each parent visit's own filter, shuffle and scroll position");
+
+  const trashSearch = page.locator("#trash-search");
+  const openTrash = async query => {
+    await sidebarToggle.tap();
+    await page.locator("#trash-button").tap();
+    await trashSearch.fill(query);
+    return page.evaluate(() => history.state.trashVisit);
+  };
+  const firstTrash = await openTrash("第一次搜索");
+  await page.locator("#breadcrumbs button").tap();
+  await folderReady("全部文件");
+  const secondTrash = await openTrash(files[17]);
+  const recycled = card(files[17]).getByRole("checkbox");
+  await recycled.check();
+  for (const [steps, visit, query] of [[-2, firstTrash, "第一次搜索"], [2, secondTrash, files[17]]]) {
+    await page.evaluate(n => history.go(n), steps);
+    await page.waitForFunction(id => history.state?.trashVisit === id, visit);
+    await page.locator("#trash-search:enabled").waitFor();
+    assert.equal(await trashSearch.inputValue(), query);
+    assert.ok(await page.locator("#trash-selection-toolbar").isHidden());
+  }
+  assert.ok(!await recycled.isChecked());
+  record("jumping directly between recycle bin visits restores each search without carrying a destructive selection");
 }
 
 module.exports = async function testViewerHistory({ browser, context, base, data, record }) {

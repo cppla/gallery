@@ -115,6 +115,24 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await page.locator("#clear-selection").tap();
     record("a touch user selects a contiguous range in current filter order and keeps unrelated picks");
 
+    await checkbox(note).check();
+    await checkbox(first).check();
+    await search.fill(first);
+    await all.uncheck();
+    await all.check();
+    await search.fill("");
+    await card(last).click({ modifiers: ["Shift"] });
+    await selection(3, 0);
+    assert.equal(await checkbox(second).isChecked(), false, "bulk reselect cannot revive a cleared range anchor");
+    await search.fill(first);
+    await all.uncheck();
+    await search.fill("");
+    await card(first).click({ modifiers: ["Shift"] });
+    await selection(4, 0);
+    assert.ok(await checkbox(second).isChecked(), "the last pick stayed selected outside the filter and anchors the range");
+    await page.locator("#clear-selection").tap();
+    record("deselecting results clears only a range anchor within those results");
+
     await checkbox(first).check();
     await checkbox(note).check();
     await card(second).getByRole("button", { name: "操作 " + second }).tap();
@@ -201,6 +219,21 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await photosOnly.tap();
     assert.deepEqual(await visible(), [first, second, last]);
     await selection(2, 1);
+    const transferNote = page.locator("#transfer-selection");
+    await page.locator("#selection-actions").getByRole("button", { name: "移动到…" }).tap();
+    assert.equal(await transferNote.innerText(), "已选 2 项 · 1 项不在当前结果中");
+    assert.equal(await page.locator("#dialog-content input").getAttribute("aria-describedby"), "transfer-selection");
+    await page.locator("#dialog-cancel").tap();
+    await more.tap();
+    await page.getByRole("menuitem", { name: "复制到…" }).tap();
+    assert.equal(await transferNote.innerText(), "已选 2 项 · 1 项不在当前结果中");
+    await page.locator("#dialog-cancel").tap();
+    await openActions(second);
+    await page.getByRole("menuitem", { name: "移动到…" }).tap();
+    assert.equal(await transferNote.count(), 0, "a card action excludes unrelated hidden picks");
+    await page.locator("#dialog-cancel").tap();
+    await selection(2, 1);
+    record("move and copy show hidden picks only for the items being transferred");
     assert.ok(await all.evaluate(input => input.indeterminate));
     await all.check();
     await selection(4, 1);
@@ -270,22 +303,28 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await incomplete.waitFor();
     assert.ok(await retry.isVisible());
     assert.ok(await page.locator("#selection-toolbar").isHidden());
-    // Interrupt a real listing after one matching photo but before the final batch confirms the saved picks.
+    // Interrupt a real listing before the final batch confirms the saved picks.
     await page.route("**/api/files_stream", async route => {
       const response = await route.fetch();
       const frames = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
-      const photo = frames.flatMap(frame => frame.files || []).find(file => file.basename === first);
-      assert.ok(photo);
+      const files = frames.flatMap(frame => frame.files || []).filter(file => [first, second].includes(file.basename));
+      assert.equal(files.length, 2);
       await route.fulfill({ contentType: "application/x-ndjson", body:
-        [frames[0], { type: "files", files: [photo] }].map(frame => JSON.stringify(frame)).join("\n") + "\n" });
+        [frames[0], { type: "files", files }].map(frame => JSON.stringify(frame)).join("\n") + "\n" });
     }, { times: 1 });
     await page.reload();
     await card(first).waitFor();
     await incomplete.waitFor();
     assert.equal(await page.locator("#selection-toolbar").isVisible(), false);
+    await checkbox(first).check();
+    await checkbox(second).click({ modifiers: ["Shift"] });
+    assert.equal(await checkbox(second).isChecked(), false, "an incomplete range must undo the native checkbox click");
+    await card(second).press("Shift+Space");
+    await selection(1, 0);
+    assert.ok(await checkbox(first).isChecked());
+    record("an incomplete listing allows individual picks but blocks range selection by mouse and keyboard");
     await retry.tap();
-    await card(second).waitFor();
-    assert.ok(await retry.isHidden());
+    await retry.waitFor({ state: "hidden" });
     assert.equal(await search.inputValue(), "海边");
     assert.equal(await photosOnly.getAttribute("aria-pressed"), "true");
     await selection(2, 0);
@@ -305,7 +344,8 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await card(note).waitFor();
     await photosOnly.tap();
     await page.getByRole("heading", { name: "此文件夹里没有照片" }).waitFor();
-    await photosOnly.tap();
+    await page.getByRole("button", { name: "显示全部文件", exact: true }).tap();
+    assert.equal(await photosOnly.getAttribute("aria-pressed"), "false");
     await card(note).waitFor();
     record("a folder of documents explains the empty photo filter and can switch straight back to all files");
 
@@ -496,6 +536,14 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     assert.equal(await checkbox(renamed).isChecked(), false);
     assert.equal(await page.locator("#selection-toolbar").isVisible(), false);
     record("accounts with the same album paths have separate picks in the same tab");
+    await card(renamed).locator(".file-menu-button").tap();
+    await page.getByRole("menu").waitFor();
+    assert.equal(await page.getByRole("menuitem", { name: /^(预览|在新窗口打开)$/ }).count(), 0);
+    await page.keyboard.press("Escape");
+    await card(renamed).locator(".file-preview").tap();
+    await page.getByText("当前账户不能预览此文件", { exact: true }).waitFor();
+    assert.ok(await page.locator("#viewer").isHidden());
+    record("list-only accounts get a clear explanation and no unusable photo actions");
   } finally {
     await mobile.close();
   }
