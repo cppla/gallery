@@ -305,7 +305,7 @@ module.exports = async function testVideoPlayback({ browser, context, base, data
   } finally {
     await mobile.close();
   }
-  await testVideoHover({ browser, context, base, data, record });
+  await testVideoPreviews({ browser, context, base, data, record });
   await testVideoReplacement({ browser, context, base, data, record });
 };
 
@@ -380,7 +380,7 @@ async function testVideoReplacement({ browser, context, base, data, record }) {
   }
 }
 
-async function testVideoHover({ browser, context, base, data, record }) {
+async function testVideoPreviews({ browser, context, base, data, record }) {
   const dir = "悬停视频", album = path.join(data, dir);
   const names = ["海边 01.mp4", "雪山 02.mp4", "回退 03.mp4"];
   const source = path.join(album, names[0]);
@@ -396,16 +396,19 @@ async function testVideoHover({ browser, context, base, data, record }) {
       "-movflags", "+faststart", source,
     ]);
     for (const name of names.slice(1)) await fs.copyFile(source, path.join(album, name));
-    await check({ isMobile: true, hasTouch: true });
+    await check({ isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+    await check({ isMobile: true, hasTouch: true, saveData: true });
     await check({ reducedMotion: "reduce" });
-    record("touch and reduced-motion browsing keep video covers still without fetching clips");
+    record("reduced motion and data saver keep video covers still without fetching clips");
     // Keep all three cards in view. Scrolling during a hover cancels its preview.
     await check({ viewport: { width: 1440, height: 1000 } });
+    for (let i = 4; i <= 12; i++) await fs.copyFile(source, path.join(album, i + ".mp4"));
+    await checkTouch();
   } finally {
     await fs.rm(album, { recursive: true, force: true });
   }
 
-  async function check(options) {
+  async function check({ saveData, ...options }) {
     const page = await browser.newPage({ storageState, ...options });
     page.setDefaultTimeout(15000);
     const errors = [], previews = [], originals = [];
@@ -430,18 +433,20 @@ async function testVideoHover({ browser, context, base, data, record }) {
       await video.dispose();
     }
     try {
+      if (saveData) await page.addInitScript(() => {
+        Object.defineProperty(navigator, "connection", { value: { saveData: true } });
+      });
+      await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
       await page.goto(base + "/?dir=" + encodeURIComponent(dir));
       await Promise.all(cards.map(card => cover(card).waitFor()));
-      await page.clock.install({ time: new Date("2026-01-01T12:00:00Z") });
       await page.clock.pauseAt(new Date("2026-01-01T12:01:00Z"));
       assert.deepEqual([...previews, ...originals], [], "the album only fetches poster images");
       await first.hover();
-      if (options.hasTouch || options.reducedMotion) {
+      if (options.reducedMotion || saveData) {
         await page.clock.fastForward(1200);
         assert.equal(await page.locator("#files video").count(), 0);
         assert.deepEqual([...previews, ...originals], []);
-        if (options.reducedMotion)
-          assert.equal(await cover(first).evaluate(img => getComputedStyle(img).transform), "none");
+        assert.equal(await cover(first).evaluate(img => getComputedStyle(img).transform), "none");
         return;
       }
       await page.clock.fastForward(250);
@@ -532,6 +537,111 @@ async function testVideoHover({ browser, context, base, data, record }) {
       await stopped(video);
       await page.getByRole("article", { name: dir, exact: true }).waitFor();
       record("finishing the clip or navigating away by keyboard releases the hovered video");
+    } finally {
+      await page.close();
+      assert.deepEqual(errors, []);
+    }
+  }
+
+  async function checkTouch() {
+    const page = await browser.newPage({
+      storageState, isMobile: true, hasTouch: true, viewport: { width: 390, height: 740 },
+    });
+    page.setDefaultTimeout(15000);
+    const errors = [], previews = [], originals = [];
+    const cards = page.locator("#files .file-card"), clips = page.locator("#files video");
+    const isPreview = url => url.pathname === "/api/file" && url.searchParams.get("video_preview") === "1";
+    const item = name => page.getByRole("menuitem", { name, exact: true });
+    const cover = card => card.locator(".file-preview img[data-ready]");
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("request", request => {
+      const url = new URL(request.url()), file = url.searchParams.get("file");
+      if (url.pathname !== "/api/file" || !file?.startsWith(dir + "/") || url.searchParams.has("video_thumb")) return;
+      if (isPreview(url)) previews.push({ file, stream: url.searchParams.get("stream"), time: Date.now() });
+      else originals.push(file);
+    });
+    async function playing(card) {
+      const video = await card.locator("video[data-ready]").elementHandle();
+      await page.waitForFunction(v => v.currentTime > 0 && v.videoWidth && !v.paused, video);
+      assert.equal(await clips.count(), 1);
+      assert.deepEqual(await video.evaluate(v => [v.muted, v.playsInline, v.controls]), [true, true, false]);
+      return video;
+    }
+    async function staysStill() {
+      const before = previews.length;
+      await page.clock.fastForward(1200);
+      assert.equal(previews.length, before);
+      assert.equal(await clips.count(), 0);
+      assert.deepEqual(originals, []);
+    }
+    try {
+      await page.clock.install();
+      const start = Date.now();
+      await page.goto(base + "/?dir=" + encodeURIComponent(dir));
+      const first = cards.first();
+      await cover(first).waitFor();
+      const video = await playing(first);
+      assert.ok(previews[0].time - start >= 850, "the first request waits for idle time");
+      assert.deepEqual([...new Set(previews.map(p => p.file))], [await first.getAttribute("data-path")]);
+      assert.ok(previews.every(p => p.stream === "1"));
+      assert.deepEqual(originals, []);
+      // Keep a finger down in the right column, even after the scroll stops.
+      const next = cards.nth(7);
+      await next.locator(".file-preview").evaluate(el => new Promise(resolve => {
+        const rect = el.getBoundingClientRect();
+        const touches = [{ clientX: rect.left + rect.width / 2 }];
+        document.dispatchEvent(Object.assign(new Event("touchstart"), { touches }));
+        window.addEventListener("scroll", () => resolve(), { once: true });
+        window.scrollBy(0, rect.top + rect.height / 2 - innerHeight / 2);
+      }));
+      assert.ok(await video.evaluate(v => !v.isConnected && v.paused && !v.hasAttribute("src")));
+      await staysStill();
+      await page.evaluate(() => document.dispatchEvent(Object.assign(new Event("touchend"), { touches: [] })));
+      await playing(next);
+      assert.deepEqual(originals, []);
+      record("touch idle plays one inline muted stream and a scroll waits for release before choosing the nearest row and column");
+
+      await page.locator("#layout-button").tap();
+      await item("关闭视频自动预览").tap();
+      await page.reload();
+      await cover(first).waitFor();
+      await staysStill();
+
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      await page.route(isPreview, async route => {
+        await held;
+        await route.abort().catch(() => {});
+      });
+      try {
+        await page.locator("#layout-button").tap();
+        await Promise.all([
+          page.waitForRequest(r => isPreview(new URL(r.url()))),
+          item("开启视频自动预览").tap(),
+        ]);
+        await page.clock.fastForward(16000);
+        await clips.waitFor({ state: "detached" });
+        await cover(first).waitFor();
+        assert.equal(await page.locator("#toast-region .toast").count(), 0);
+        await staysStill();
+      } finally {
+        release();
+        await page.unroute(isPreview);
+      }
+      record("touch opt-out survives reload and re-enabling it recovers from a stalled preview without a retry loop");
+
+      await page.locator("#layout-button").tap();
+      await item("关闭视频自动预览").tap();
+      const other = cards.nth(1);
+      await other.locator(".file-menu-button").tap();
+      await item("静音预览").tap();
+      await playing(other);
+      assert.deepEqual(originals, []);
+      await cover(other).tap();
+      await page.waitForFunction(() => document.querySelector("#viewer-stage video")?.duration > 24);
+      assert.equal(await clips.count(), 0);
+      assert.deepEqual([...new Set(originals)], [await other.getAttribute("data-path")]);
+      record("manual preview works with autoplay off and tapping the card still opens only its original");
     } finally {
       await page.close();
       assert.deepEqual(errors, []);

@@ -259,6 +259,11 @@
     上传的文件已移动或删除: "The uploaded file was moved or deleted",
     "下载结果已移动或删除": "The downloaded item has been moved or removed",
     预览: "Preview",
+    打开视频: "Open video",
+    静音预览: "Preview muted clip",
+    "短片暂时无法播放，轻点封面可打开视频。": "Clip unavailable. Tap the cover to open the video.",
+    开启视频自动预览: "Enable automatic video previews",
+    关闭视频自动预览: "Disable automatic video previews",
     在新窗口打开: "Open in new window",
     下载: "Download",
     下载原文件: "Download original",
@@ -1858,10 +1863,15 @@
     files.sort((a, b) => compareFiles(a, b, S.sort, S.desc));
     return { files, hasOtherMatches };
   }
-  // A hover clip belongs to one card, never to the full player's playback session.
-  const hoverPlayback = window.matchMedia("(any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference)");
-  let videoPreview;
+  // Mouse and touch share one silent clip, independent of the full player.
+  const hoverPlayback = window.matchMedia("(any-hover: hover) and (any-pointer: fine)");
+  const touchPlayback = window.matchMedia("(hover: none) and (pointer: coarse)");
+  const allowMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+  let touchPreviews = storage.get("touchPreviews", "true") !== "false";
+  let videoPreview, touchTimer, lastTouchCard;
+  let previewTouch, scrollTouchX;
   function stopVideoPreview() {
+    clearTimeout(touchTimer);
     if (!videoPreview) return;
     const { timer, video, progress } = videoPreview;
     videoPreview = null;
@@ -1873,78 +1883,161 @@
     video.remove();
     progress.remove();
   }
-  function bindVideoPreview(card, preview, file) {
-    // Wait for actual mouse movement. Scrolling a card under a stationary
-    // pointer, touching it or closing a dialog must not start a download.
+  function allowAutomaticClips() {
+    return allowMotion.matches && !navigator.connection?.saveData;
+  }
+  function canAutoPreview() {
+    return touchPreviews && touchPlayback.matches && allowAutomaticClips() &&
+      !previewTouch && !document.hidden && !S.loading && !S.loadError && !S.trash && !S.viewer &&
+      !S.selected.size && !menuState && !document.querySelector("dialog[open]") &&
+      !document.documentElement.classList.contains("sidebar-open") && $("drop-overlay").hidden &&
+      !document.activeElement?.matches("input, textarea, select, [contenteditable=true]");
+  }
+  function centeredVideo() {
+    // Check mounted posters only, once scrolling has settled. The scroll finger
+    // breaks ties between columns without taking over taps or long presses.
+    let best, distance = Infinity, column = Infinity;
+    for (const job of thumbnailJobs.values()) {
+      if (!job.videoCover || !job.visible || job.status === "failed" || job.status === "exhausted") continue;
+      const cover = job.img.parentElement;
+      const r = cover.getBoundingClientRect();
+      const visible = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+      if (!r.width || !r.height || visible < 0.7 * Math.min(r.height, innerHeight)) continue;
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const dy = Math.abs(y - innerHeight / 2), dx = Math.abs(x - (scrollTouchX ?? innerWidth / 2));
+      if (dy > distance || (dy === distance && dx >= column)) continue;
+      if (!cover.contains(document.elementFromPoint(x, y))) continue;
+      best = job;
+      distance = dy;
+      column = dx;
+    }
+    return best;
+  }
+  function scheduleTouchPreview() {
+    clearTimeout(touchTimer);
+    if (!touchPlayback.matches || !touchPreviews || videoPreview || previewTouch || S.loading || !thumbnailJobs.size) return;
+    touchTimer = setTimeout(() => {
+      if (videoPreview || !canAutoPreview()) return;
+      const job = centeredVideo();
+      if (!job || lastTouchCard === job.card) return;
+      queueVideoPreview(job.card);
+    }, 900);
+  }
+  function bindVideoPreview(card, preview) {
+    thumbnailJobs.get(card).videoCover = true;
+    // A stationary mouse, a pen and a touch must never trigger a hover.
     let finished = false;
     preview.onpointerleave = preview.onpointercancel = e => {
       if (e.pointerType !== "mouse") return;
       finished = false;
-      if (videoPreview?.card === card) stopVideoPreview();
+      if (videoPreview?.card === card && !videoPreview.touch) stopVideoPreview();
     };
     preview.onpointermove = e => {
       if (finished || e.pointerType !== "mouse" || e.buttons) return;
-      if (videoPreview?.card === card) {
+      if (videoPreview?.card === card && !videoPreview.touch) {
         videoPreview.x = e.clientX;
         videoPreview.y = e.clientY;
         return;
       }
-      if (!hoverPlayback.matches || navigator.connection?.saveData || menuState || document.hidden) return;
-      stopVideoPreview();
-      const task = videoPreview = { card, x: e.clientX, y: e.clientY, layout: S.layout, search: S.search };
-      const start = () => {
-        if (videoPreview !== task) return;
-        const job = thumbnailJobs.get(card);
-        if (!card.isConnected || !preview.contains(document.elementFromPoint(task.x, task.y)) || S.loadError || !job ||
-            job.status === "failed" || job.status === "exhausted" ||
-            document.hidden || menuState || document.querySelector("dialog[open]") ||
-            !hoverPlayback.matches || navigator.connection?.saveData) return stopVideoPreview();
-        // A streamed directory can still replace the automatic poster with
-        // a hand-picked cover. Resume on completion, without polling.
-        if (S.loading || job.status !== "ready") {
-          task.resume = start;
-          return;
-        }
-        task.resume = null;
-        const video = task.video = el("video", "video-preview");
-        const progress = task.progress = el("span", "video-preview-progress");
-        video.muted = video.defaultMuted = true;
-        video.playsInline = true;
-        video.disablePictureInPicture = true;
-        video.setAttribute("aria-hidden", "true");
-        progress.setAttribute("aria-hidden", "true");
-        const stop = () => {
-          if (videoPreview !== task) return;
-          finished = true; // Don't download the clip again until the mouse returns.
-          stopVideoPreview();
-        };
-        video.onended = video.onerror = video.onpause = stop;
-        video.onplaying = () => {
-          if (!video.videoWidth) return stop();
-          video.dataset.ready = "true";
-        };
-        video.ontimeupdate = () => {
-          // A growing MP4 can report its buffered time as the duration.
-          // After a restart a cached poster may have no timing hint. Keep
-          // the bar hidden until we have a duration instead of guessing.
-          const seekable = video.seekable.length && video.seekable.end(0) > 0;
-          const seconds = seekable && video.networkState === HTMLMediaElement.NETWORK_IDLE
-            ? video.duration : job.previewSeconds || (seekable ? video.duration : 0);
-          if (seconds > 0) progress.style.transform = "scaleX(" + Math.min(1, video.currentTime / seconds) + ")";
-        };
-        preview.append(video, progress);
-        video.src = versionedVideoURL(file, { video_preview: 1, stream: 1 });
-        video.play().catch(stop);
-      };
-      task.timer = setTimeout(start, 400);
+      if (!hoverPlayback.matches || !allowAutomaticClips() || menuState || document.hidden) return;
+      queueVideoPreview(card, { pointer: e, onFinish: () => { finished = true; } });
     };
   }
+  function queueVideoPreview(card, { pointer, onFinish, manual = false } = {}) {
+    stopVideoPreview();
+    const task = videoPreview = {
+      card, touch: !pointer, x: pointer?.clientX, y: pointer?.clientY, layout: S.layout, search: S.search,
+    };
+    const start = () => {
+      if (videoPreview !== task) return;
+      const job = thumbnailJobs.get(card);
+      if (!card?.isConnected || !job?.videoCover || job.status === "failed" || job.status === "exhausted" ||
+          S.loadError || document.hidden || menuState || document.querySelector("dialog[open]") ||
+          (!manual && !allowAutomaticClips())) return stopVideoPreview();
+      const preview = job.img.parentElement;
+      if (task.touch) {
+        if (!manual && task.resume && (!canAutoPreview() || centeredVideo() !== job)) return stopVideoPreview();
+      } else if (!hoverPlayback.matches || !preview.contains(document.elementFromPoint(task.x, task.y))) {
+        return stopVideoPreview();
+      }
+      // A streamed directory can still replace the automatic poster with
+      // a hand-picked cover. Resume on completion, without polling.
+      if (S.loading || job.status !== "ready") {
+        task.resume = start;
+        return;
+      }
+      task.resume = null;
+      if (task.touch) lastTouchCard = card;
+      const video = task.video = el("video", "video-preview");
+      const progress = task.progress = el("span", "video-preview-progress");
+      video.muted = video.defaultMuted = true;
+      video.playsInline = true;
+      video.disablePictureInPicture = true;
+      video.setAttribute("aria-hidden", "true");
+      progress.setAttribute("aria-hidden", "true");
+      const stop = () => {
+        if (videoPreview !== task) return;
+        onFinish?.();
+        stopVideoPreview();
+      };
+      const failed = () => {
+        if (manual && videoPreview === task) toast(localized("短片暂时无法播放，轻点封面可打开视频。"));
+        stop();
+      };
+      video.onended = video.onpause = stop;
+      video.onerror = failed;
+      // A phone can lose its connection without a media error. Don't leave
+      // a spinner (or a frozen frame) covering the poster indefinitely.
+      const watchPlayback = () => {
+        if (task.touch && videoPreview === task && !task.timer) task.timer = setTimeout(failed, 15000);
+      };
+      video.onwaiting = watchPlayback;
+      video.onplaying = () => {
+        if (!video.videoWidth) return failed();
+        clearTimeout(task.timer);
+        task.timer = null;
+        video.dataset.ready = "true";
+      };
+      video.ontimeupdate = () => {
+        // A growing MP4 can report its buffered time as the duration.
+        // After a restart a cached poster may have no timing hint. Keep
+        // the bar hidden until we have a duration instead of guessing.
+        const seekable = video.seekable.length && video.seekable.end(0) > 0;
+        const seconds = seekable && video.networkState === HTMLMediaElement.NETWORK_IDLE
+          ? video.duration : job.previewSeconds || (seekable ? video.duration : 0);
+        if (seconds > 0) progress.style.transform = "scaleX(" + Math.min(1, video.currentTime / seconds) + ")";
+      };
+      preview.append(video, progress);
+      video.src = versionedVideoURL(job.file, { video_preview: 1, stream: 1 });
+      watchPlayback();
+      video.play().catch(failed);
+    };
+    if (task.touch) start();
+    else task.timer = setTimeout(start, 400);
+  }
   hoverPlayback.addEventListener("change", stopVideoPreview);
+  touchPlayback.addEventListener("change", stopVideoPreview);
+  allowMotion.addEventListener("change", stopVideoPreview);
+  document.addEventListener("touchstart", e => {
+    previewTouch = { x: e.touches[0]?.clientX };
+    stopVideoPreview();
+  }, { passive: true, capture: true });
+  function releaseTouch(e) {
+    if (e.touches.length) return;
+    const scrolled = previewTouch?.scrolled;
+    previewTouch = null;
+    if (scrolled && e.type === "touchend") scheduleTouchPreview();
+  }
+  document.addEventListener("touchend", releaseTouch, { passive: true, capture: true });
+  document.addEventListener("touchcancel", releaseTouch, { passive: true, capture: true });
   navigator.connection?.addEventListener?.("change", () => {
     if (navigator.connection.saveData) stopVideoPreview();
     scheduleViewport();
   });
-  document.addEventListener("visibilitychange", stopVideoPreview);
+  document.addEventListener("visibilitychange", () => {
+    previewTouch = null;
+    stopVideoPreview();
+  });
   document.addEventListener("pointerdown", stopVideoPreview, true);
   document.addEventListener("keydown", stopVideoPreview, true);
   window.addEventListener("pagehide", stopVideoPreview);
@@ -1977,6 +2070,7 @@
   }
   function disposeCard(card, keepThumbnail = false) {
     if (videoPreview?.card === card) stopVideoPreview();
+    if (lastTouchCard === card) lastTouchCard = null;
     const job = thumbnailJobs.get(card);
     if (!job) return;
     job.disposed = true;
@@ -1990,6 +2084,8 @@
     } else releaseThumbnail(job);
   }
   function clearCards() {
+    stopVideoPreview();
+    scrollTouchX = undefined;
     for (const card of S.cards.values()) disposeCard(card);
     for (const job of detachedThumbnails.values()) releaseThumbnail(job);
     detachedThumbnails.clear();
@@ -2197,6 +2293,7 @@
         job.status = job.attempts < 3 ? "queued" : "exhausted";
         job.retryAt = Date.now() + (error.delay || thumbnailRetryDelay(null, job.attempts));
       } else job.status = "failed";
+      if (job.status !== "queued" && videoPreview?.card === job.card) stopVideoPreview();
       if (error.name !== "AbortError" || timedOut)
         S.thumbnailFailures.set(job.url, { status: job.status, attempts: job.attempts, retryAt: job.retryAt });
       if (job.objectURL) URL.revokeObjectURL(job.objectURL);
@@ -2232,6 +2329,7 @@
       const rect = job.card.getBoundingClientRect();
       const distance = Math.max(0, rect.top - innerHeight, -rect.bottom);
       const visible = distance === 0;
+      if (!visible && lastTouchCard === job.card) lastTouchCard = null;
       if (visible && !job.visible && job.status === "exhausted") resumeThumbnail(job);
       job.visible = visible;
       if (distance > preload) {
@@ -2481,6 +2579,7 @@
     updateViewport();
     videoPreview?.resume?.();
     updateSelection();
+    scheduleTouchPreview();
     if (S.loading && !S.viewer && history.state?.preview) run(restorePreview);
     else if (S.viewer && S.files.some((file) => file.path === S.viewer.file.path)) {
       S.viewer.order = S.visible.filter(canPreview);
@@ -2550,7 +2649,7 @@
       mark.append(icon("play"));
       preview.append(mark);
       if (thumb && !f.preview && !f.custom_preview && !C.custom_previews?.[f.ext])
-        bindVideoPreview(card, preview, f);
+        bindVideoPreview(card, preview);
     }
     if (!f.is_dir && f.ext)
       preview.append(el("span", "file-kind", f.ext.toUpperCase()));
@@ -2701,6 +2800,7 @@
   function updateSelection() {
     updateViewerSelection();
     const n = S.selected.size;
+    if (n && touchPlayback.matches) stopVideoPreview();
     const toolbar = $("selection-toolbar");
     const restoreFocus = n ? null : rememberSelectionFocus(toolbar, $("files"), $("search"));
     const visibleSelected = n && (S.search.trim() || S.photosOnly)
@@ -2835,11 +2935,18 @@
   function operationEntries(fs) {
     const one = fs.length === 1,
       f = fs[0];
+    const job = one && touchPlayback.matches && thumbnailJobs.get(S.cards.get(f.path));
+    const canPreviewClip = job?.videoCover && job.status === "ready" && !S.loading && !S.selected.size;
     return [
       one && (f.is_dir || canPreview(f)) && {
-        label: f.is_dir ? "打开文件夹" : "预览",
+        label: f.is_dir ? "打开文件夹" : canPreviewClip ? "打开视频" : "预览",
         icon: f.is_dir ? "folder" : "external",
         fn: () => openFile(f),
+      },
+      canPreviewClip && {
+        label: "静音预览",
+        icon: "play",
+        fn: () => queueVideoPreview(S.cards.get(f.path), { manual: true }),
       },
       one && (f.is_dir || can("file")) && {
         label: "在新窗口打开",
@@ -6874,20 +6981,31 @@
     for (const button of $("list-heading").querySelectorAll("button[data-sort]")) {
       button.onclick = () => setSort(button.dataset.sort, button.dataset.sort === S.sort && !S.desc);
     }
-    $("layout-button").onclick = () =>
-      menu(
-        Object.entries(layouts).map(([key, [label, ic]]) => ({
-          label,
-          icon: ic,
-          active: S.layout === key,
+    $("layout-button").onclick = () => {
+      const items = Object.entries(layouts).map(([key, [label, ic]]) => ({
+        label,
+        icon: ic,
+        active: S.layout === key,
+        fn: () => {
+          S.layout = key;
+          storage.set("layout", key);
+          render();
+        },
+      }));
+      if (touchPlayback.matches && allowAutomaticClips() && C.ffmpeg && can("file") &&
+          C.load_images !== false && C.image_resize_enabled !== false)
+        items.push({ separator: true }, {
+          label: touchPreviews ? "关闭视频自动预览" : "开启视频自动预览",
+          icon: "video",
           fn: () => {
-            S.layout = key;
-            storage.set("layout", key);
-            render();
+            touchPreviews = !touchPreviews;
+            storage.set("touchPreviews", String(touchPreviews));
+            lastTouchCard = null;
+            if (touchPreviews) scheduleTouchPreview();
           },
-        })),
-        $("layout-button"),
-      );
+        });
+      menu(items, $("layout-button"));
+    };
     $("create-button").onclick = () =>
       menu(
         [
@@ -7080,11 +7198,16 @@
         hideMenu();
     });
     window.addEventListener("resize", () => {
+      if (videoPreview?.touch) stopVideoPreview();
       if (menuState && (menuState.width !== innerWidth || menuState.height !== innerHeight)) hideMenu();
       scheduleRender();
     });
     window.addEventListener("scroll", () => {
       stopVideoPreview();
+      if (previewTouch) {
+        previewTouch.scrolled = true;
+        scrollTouchX = previewTouch.x;
+      } else scheduleTouchPreview();
       // Scrolling a trigger into view can dispatch its scroll event after the click.
       if (menuState && (menuState.x !== window.scrollX || menuState.y !== window.scrollY)) hideMenu();
       scheduleViewport();

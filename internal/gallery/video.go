@@ -338,7 +338,7 @@ type videoStream struct {
 	ready chan []byte
 }
 
-// Only the hover player opts in. WebKit probes two bytes first, and all
+// Only card previews opt in. WebKit probes two bytes first, and all
 // bounded ranges, seeks and validators require normal HTTP file handling.
 func progressiveVideoRequest(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.Header.Get("Range") == "bytes=0-" &&
