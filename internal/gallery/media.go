@@ -73,6 +73,14 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request, action strin
 		fail(w, 404, "File not found")
 		return
 	}
+	if expected := p.String("uploaded_file_id"); r.Method == http.MethodHead && expected != "" {
+		if expected != uploadedFileIdentity(s.fs(r).Name(), st) {
+			fail(w, http.StatusConflict, "Uploaded file has changed")
+			return
+		}
+		// The listing used to open the viewer must still refer to this file.
+		w.Header().Set("X-Gallery-Entry-Version", entryVersion(s.fs(r).Name(), name, st))
+	}
 	ct := fileMIME(f, name)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -238,7 +238,9 @@ func entryVersion(root, name string, st fs.FileInfo) string {
 	if !st.IsDir() && imageExtension(strings.TrimPrefix(strings.ToLower(path.Ext(name)), ".")) {
 		variant = "photo"
 	}
-	return strings.Trim(mediaETag(root, name, st, variant), `"`)
+	// Moving a parent album does not replace its children. Keep their versions
+	// valid when the client relocates saved picks to the confirmed destination.
+	return strings.Trim(mediaETag(root, path.Base(name), st, variant), `"`)
 }
 
 // fileData is shared by the legacy listing, lightweight stream, and on-demand
@@ -289,9 +291,9 @@ func (s *Server) fileData(r *http.Request, name string, st fs.FileInfo, loadMeta
 				}
 			}
 		}
-	} else if state(r) != nil && (s.allowed(r, "delete") || (!st.IsDir() && videoFormats[ext] != "" && s.allowed(r, "file"))) {
-		// Playback position also belongs to a specific version of a video,
-		// including for viewers without permission to delete it.
+	} else {
+		// Saved picks and conditional operations need an identity even for
+		// accounts that can organize or view files but cannot delete them.
 		if version := entryVersion(s.fs(r).Name(), name, st); version != "" {
 			item["entry_version"] = version
 		}

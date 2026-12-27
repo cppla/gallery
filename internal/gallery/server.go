@@ -75,6 +75,7 @@ type Server struct {
 	generation      uint64
 	media           *mediaScheduler
 	uploadSlots     chan struct{}
+	uploadReceipts  uploadReceipts
 	downloads       *downloadResources
 	zipTickets      selectionTickets
 	cacheStore      *mediaCacheStore
@@ -215,6 +216,10 @@ func (s *Server) startMaintenance() {
 				return
 			case now := <-ticker.C:
 				s.zipTickets.expire(now)
+				if s.opMu.TryLock() {
+					s.uploadReceipts.expire(now)
+					s.opMu.Unlock()
+				}
 				if err := s.cleanupResumableUploads(); err != nil {
 					slog.Warn("upload maintenance could not finish")
 				}

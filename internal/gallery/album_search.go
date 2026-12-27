@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -43,7 +45,13 @@ func (s *Server) searchSubalbums(w http.ResponseWriter, r *http.Request, p Param
 		browseError(w, err)
 		return
 	}
-	terms := strings.Fields(strings.ToLower(norm.NFKC.String(query)))
+	// Match searchableName in the browser. A word-final sigma in the query
+	// can be word-internal in a filename, e.g. before the extension.
+	lower := cases.Lower(language.Und, cases.HandleFinalSigma(false))
+	searchName := func(text string) string {
+		return strings.ReplaceAll(lower.String(norm.NFKC.String(text)), "ς", "σ")
+	}
+	terms := strings.Fields(searchName(query))
 	photosOnly := boolValue(p["photos_only"])
 	result := albumSearchResponse{Files: make([]albumSearchHit, 0)}
 	remaining := s.operationLimit(r, "max_recursive_entries", 100000)
@@ -61,7 +69,7 @@ func (s *Server) searchSubalbums(w http.ResponseWriter, r *http.Request, p Param
 				}
 				remaining--
 				isLink := entry.Type()&os.ModeSymlink != 0
-				match := dir != name && matchesAlbumSearch(entry.Name(), terms)
+				match := dir != name && matchesAlbumSearch(searchName(entry.Name()), terms)
 				if !match && !entry.IsDir() && !isLink {
 					continue
 				}
@@ -132,8 +140,7 @@ func (s *Server) searchSubalbums(w http.ResponseWriter, r *http.Request, p Param
 	writeJSON(w, http.StatusOK, result)
 }
 
-func matchesAlbumSearch(filename string, terms []string) bool {
-	name := strings.ToLower(norm.NFKC.String(filename))
+func matchesAlbumSearch(name string, terms []string) bool {
 	for _, term := range terms {
 		if !strings.Contains(name, term) {
 			return false

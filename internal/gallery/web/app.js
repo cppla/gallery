@@ -257,6 +257,7 @@
     打开文件夹: "Open folder",
     打开文件: "Open file",
     上传的文件已移动或删除: "The uploaded file was moved or deleted",
+    "上传的文件已变化，请在相册中重新选择。": "The uploaded file has changed. Select it again in the album.",
     "下载结果已移动或删除": "The downloaded item has been moved or removed",
     预览: "Preview",
     打开视频: "Open video",
@@ -659,7 +660,7 @@
     visible: [],
     dirs: [],
     expanded: new Set([""]),
-    selected: new Set(),
+    selected: new Map(),
     anchor: null,
     layout: storage.get("layout", C.layout || "grid"),
     sort: storage.get("sort", "name"),
@@ -773,7 +774,7 @@
       await renewPageSession(response, opts.headers["X-Gallery-CSRF"], signal);
     const type = response.headers.get("Content-Type") || "";
     let body;
-    if (method === "HEAD") body = null;
+    if (method === "HEAD") body = response.headers.get("X-Gallery-Entry-Version");
     else if (type.includes("json")) body = await response.json();
     else if (textResponse && response.ok) {
       // Response.text() replaces invalid UTF-8 and drops a leading BOM. Both
@@ -818,6 +819,7 @@
       f.is_dir ? { dir: f.path } : { file: f.path },
     );
   const item = (f) => ({ path: f.path, is_dir: !!f.is_dir });
+  const fileVersion = f => f.image_version || f.entry_version;
   const basename = (p) => p.split("/").filter(Boolean).pop() || localized("全部文件");
   function bytes(n) {
     n = Number(n) || 0;
@@ -1253,26 +1255,33 @@
   } catch {}
   const pickPrefix = "gallery.picks." + C.upload_scope + ".";
   const unsavedPicks = new Map();
-  let pendingPicks = new Set();
+  let pendingPicks = new Map();
   function readPicks(dir) {
+    const picks = new Map();
     try {
-      const names = unsavedPicks.get(dir) ?? JSON.parse(sessionStorage.getItem(pickPrefix + dir) || "[]");
+      const saved = unsavedPicks.get(dir) ?? JSON.parse(sessionStorage.getItem(pickPrefix + dir) || "[]");
       const prefix = dir ? dir + "/" : "";
-      return new Set(names.filter(name => typeof name === "string" && name && !name.includes("/")).map(name => prefix + name));
-    } catch {
-      return new Set();
-    }
+      // Old name-only records cannot distinguish a replacement from the original.
+      for (const pair of saved) {
+        if (!Array.isArray(pair)) continue;
+        const [name, version] = pair;
+        if (typeof name === "string" && name && !name.includes("/") && typeof version === "string" && version)
+          picks.set(prefix + name, version);
+      }
+    } catch {}
+    return picks;
   }
-  function savePicks(dir = S.dir, paths = [...pendingPicks, ...S.selected]) {
+  function savePicks(dir = S.dir, picks = [...pendingPicks, ...S.selected]) {
     const offset = dir ? dir.length + 1 : 0;
-    const names = Array.from(paths, path => path.slice(offset));
+    const saved = [];
+    for (const [path, version] of picks) if (version) saved.push([path.slice(offset), version]);
     try {
-      if (names.length) sessionStorage.setItem(pickPrefix + dir, JSON.stringify(names));
+      if (saved.length) sessionStorage.setItem(pickPrefix + dir, JSON.stringify(saved));
       else sessionStorage.removeItem(pickPrefix + dir);
       unsavedPicks.delete(dir);
     } catch {
       // Browsing within the tab still works when its storage is unavailable.
-      unsavedPicks.set(dir, names);
+      unsavedPicks.set(dir, saved);
     }
   }
   const parentOf = path => path.split("/").slice(0, -1).join("/");
@@ -1297,7 +1306,7 @@
         if (dir === S.dir) activeAlbumChanged = true;
         const target = changes.get(ancestor);
         if (target) {
-          const picks = Array.from(readPicks(dir), path => target + path.slice(ancestor.length));
+          const picks = Array.from(readPicks(dir), ([path, version]) => [target + path.slice(ancestor.length), version]);
           moved.set(target + dir.slice(ancestor.length), picks);
         }
         // Clear both the departed album and any stale record at the destination.
@@ -1311,9 +1320,9 @@
   function unselectPaths(paths) {
     for (const dir of new Set(Array.from(paths, parentOf))) {
       const current = dir === S.dir;
-      const picks = current ? new Set([...pendingPicks, ...S.selected]) : readPicks(dir);
+      const picks = current ? new Map([...pendingPicks, ...S.selected]) : readPicks(dir);
       const count = picks.size;
-      for (const path of picks) {
+      for (const path of picks.keys()) {
         if (!paths.has(path)) continue;
         picks.delete(path);
         if (current) {
@@ -1325,22 +1334,24 @@
       if (picks.size !== count) savePicks(dir, picks);
     }
   }
-  function renamePick(from, to) {
+  function renamePick(file, to, version) {
+    const from = file.path;
     const dir = parentOf(from);
     if (dir !== S.dir) {
       const picks = readPicks(dir);
-      if (picks.delete(from)) {
-        picks.add(to);
+      if (picks.get(from) === fileVersion(file) && picks.delete(from)) {
+        if (version) picks.set(to, version);
         savePicks(dir, picks);
       }
       return;
     }
+    // A replacement may already have been selected while the reply was in flight.
+    const picked = S.selected.has(from) ? S.selected : pendingPicks;
+    if (picked.get(from) !== fileVersion(file) || !picked.delete(from)) return;
     if (S.anchor === from) S.anchor = to;
-    if (S.selected.delete(from) || pendingPicks.delete(from)) {
-      // Reconcile the new name against the incoming listing before offering actions on it.
-      pendingPicks.add(to);
-      savePicks();
-    }
+    // Reconcile the new name against the incoming listing before offering actions on it.
+    if (version) pendingPicks.set(to, version);
+    savePicks();
   }
   function clearSelection() {
     pendingPicks.clear();
@@ -1425,15 +1436,22 @@
     await loadDirectory(dir, { fromCache: !pendingPicks.size, restoreView: view });
   }
   function reconcileDirectoryPicks() {
-    const picks = new Set([...pendingPicks, ...S.selected]);
+    if (!pendingPicks.size && !S.selected.size) return;
+    const picks = new Map([...pendingPicks, ...S.selected]);
     pendingPicks.clear();
     S.selected.clear();
-    for (const path of picks) {
-      if (S.random.has(path)) S.selected.add(path);
-      // A new listing can arrive before the operation reports an item's final location.
-      else if (pathChangePending(path)) pendingPicks.add(path);
+    for (const file of S.files) {
+      const version = picks.get(file.path);
+      if (version && version === fileVersion(file)) {
+        S.selected.set(file.path, version);
+        picks.delete(file.path);
+        if (!picks.size) break;
+      }
     }
-    if (S.selected.size + pendingPicks.size !== picks.size) savePicks();
+    // A new listing can arrive before an operation reports the final location.
+    for (const [path, version] of picks) if (pathChangePending(path)) pendingPicks.set(path, version);
+    if (picks.has(S.anchor) && !pendingPicks.has(S.anchor)) S.anchor = null;
+    if (picks.size !== pendingPicks.size) savePicks();
   }
   function markDirectorySessionChanged(error) {
     if (error.status !== 401 && error.code !== "scope_changed") return false;
@@ -1526,6 +1544,7 @@
         else if (restoreView?.top && restoreView.search === S.search && !!restoreView.photosOnly === S.photosOnly && !S.loadError && !window.scrollY)
           window.scrollTo(0, restoreView.top);
         if (menuFile && menuState) restoreFileMenu(menuFile);
+        syncClipMenu();
         run(restorePreview);
         if (pendingResultPreview) run(revealResultFile);
       }
@@ -1635,7 +1654,8 @@
     }
   }
   function searchableName(text) {
-    return text.normalize("NFKC").toLocaleLowerCase();
+    // Mirror subalbum search regardless of the device language or word boundary.
+    return text.normalize("NFKC").toLowerCase().replaceAll("ς", "σ");
   }
   let subalbumTimer, subalbumRequest, subalbumFolderRequest;
   function updateSubalbumLinks() {
@@ -1868,7 +1888,7 @@
   const touchPlayback = window.matchMedia("(hover: none) and (pointer: coarse)");
   const allowMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
   let touchPreviews = storage.get("touchPreviews", "true") !== "false";
-  let videoPreview, touchTimer, lastTouchCard;
+  let videoPreview, touchTimer, finishedTouchCard;
   let previewTouch, scrollTouchX;
   function stopVideoPreview() {
     clearTimeout(touchTimer);
@@ -1891,7 +1911,7 @@
       !previewTouch && !document.hidden && !S.loading && !S.loadError && !S.trash && !S.viewer &&
       !S.selected.size && !menuState && !document.querySelector("dialog[open]") &&
       !document.documentElement.classList.contains("sidebar-open") && $("drop-overlay").hidden &&
-      !document.activeElement?.matches("input, textarea, select, [contenteditable=true]");
+      !document.activeElement?.matches("input:not([type=checkbox]), textarea, select, [contenteditable=true]");
   }
   function centeredVideo() {
     // Check mounted posters only, once scrolling has settled. The scroll finger
@@ -1919,7 +1939,7 @@
     touchTimer = setTimeout(() => {
       if (videoPreview || !canAutoPreview()) return;
       const job = centeredVideo();
-      if (!job || lastTouchCard === job.card) return;
+      if (!job || finishedTouchCard === job.card) return;
       queueVideoPreview(job.card);
     }, 900);
   }
@@ -1967,7 +1987,6 @@
         return;
       }
       task.resume = null;
-      if (task.touch) lastTouchCard = card;
       const video = task.video = el("video", "video-preview");
       const progress = task.progress = el("span", "video-preview-progress");
       video.muted = video.defaultMuted = true;
@@ -1977,6 +1996,9 @@
       progress.setAttribute("aria-hidden", "true");
       const stop = () => {
         if (videoPreview !== task) return;
+        // Only a natural end suppresses replay. Scrolling can cancel a pending
+        // request before the first frame, or interrupt a clip midway through.
+        if (task.touch && video.ended) finishedTouchCard = card;
         onFinish?.();
         stopVideoPreview();
       };
@@ -2024,9 +2046,8 @@
   }, { passive: true, capture: true });
   function releaseTouch(e) {
     if (e.touches.length) return;
-    const scrolled = previewTouch?.scrolled;
     previewTouch = null;
-    if (scrolled && e.type === "touchend") scheduleTouchPreview();
+    if (e.type === "touchend") scheduleTouchPreview();
   }
   document.addEventListener("touchend", releaseTouch, { passive: true, capture: true });
   document.addEventListener("touchcancel", releaseTouch, { passive: true, capture: true });
@@ -2037,7 +2058,9 @@
   document.addEventListener("visibilitychange", () => {
     previewTouch = null;
     stopVideoPreview();
+    if (!document.hidden) scheduleTouchPreview();
   });
+  document.addEventListener("close", scheduleTouchPreview, true);
   document.addEventListener("pointerdown", stopVideoPreview, true);
   document.addEventListener("keydown", stopVideoPreview, true);
   window.addEventListener("pagehide", stopVideoPreview);
@@ -2070,7 +2093,7 @@
   }
   function disposeCard(card, keepThumbnail = false) {
     if (videoPreview?.card === card) stopVideoPreview();
-    if (lastTouchCard === card) lastTouchCard = null;
+    if (finishedTouchCard === card) finishedTouchCard = null;
     const job = thumbnailJobs.get(card);
     if (!job) return;
     job.disposed = true;
@@ -2268,6 +2291,7 @@
       }
       if (job.disposed || controller.signal.aborted) return;
       job.status = "ready";
+      if (job.videoCover) syncClipMenu();
       if (videoPreview?.card === job.card) videoPreview.resume?.();
       S.thumbnailFailures.delete(job.url);
       if (!emptyFolderPreview) {
@@ -2329,7 +2353,7 @@
       const rect = job.card.getBoundingClientRect();
       const distance = Math.max(0, rect.top - innerHeight, -rect.bottom);
       const visible = distance === 0;
-      if (!visible && lastTouchCard === job.card) lastTouchCard = null;
+      if (!visible && finishedTouchCard === job.card) finishedTouchCard = null;
       if (visible && !job.visible && job.status === "exhausted") resumeThumbnail(job);
       job.visible = visible;
       if (distance > preload) {
@@ -2744,13 +2768,13 @@
         hi = Math.max(index, anchor);
       for (const file of S.visible.slice(lo, hi + 1)) {
         pendingPicks.delete(file.path);
-        S.selected.add(file.path);
+        S.selected.set(file.path, fileVersion(file));
       }
     } else {
       pendingPicks.delete(f.path);
       S.selected.has(f.path)
         ? S.selected.delete(f.path)
-        : S.selected.add(f.path);
+        : S.selected.set(f.path, fileVersion(f));
       S.anchor = S.selected.has(f.path) ? f.path : null;
     }
     savePicks();
@@ -2779,7 +2803,7 @@
       return;
     }
     for (const file of S.visible) {
-      if (checked) S.selected.add(file.path);
+      if (checked) S.selected.set(file.path, fileVersion(file));
       else {
         S.selected.delete(file.path);
         if (S.anchor === file.path) S.anchor = null;
@@ -2802,6 +2826,7 @@
     const n = S.selected.size;
     if (n && touchPlayback.matches) stopVideoPreview();
     const toolbar = $("selection-toolbar");
+    if (!n && !toolbar.hidden) scheduleTouchPreview();
     const restoreFocus = n ? null : rememberSelectionFocus(toolbar, $("files"), $("search"));
     const visibleSelected = n && (S.search.trim() || S.photosOnly)
       ? S.visible.reduce((count, file) => count + Number(S.selected.has(file.path)), 0) : n;
@@ -2925,6 +2950,19 @@
     menuState = null;
     trigger?.setAttribute("aria-expanded", "false");
     if (restoreFocus) trigger?.focus({ preventScroll: true });
+    scheduleTouchPreview();
+  }
+  function clipReady(job) {
+    return job?.videoCover && job.status === "ready" && !S.loading && !S.loadError && !S.selected.size;
+  }
+  function syncClipMenu() {
+    // Keep the two actions in place while the poster loads, including when a
+    // refresh replaces the trigger card underneath an open menu.
+    const button = menuState && $("context-menu").querySelector(".preview-clip");
+    if (!button) return;
+    const job = thumbnailJobs.get(menuState.trigger.closest(".file-card"));
+    if (clipReady(job)) button.removeAttribute("aria-disabled");
+    else button.setAttribute("aria-disabled", "true");
   }
   function canPreview(f) {
     if (f.is_dir) return false;
@@ -2935,17 +2973,19 @@
   function operationEntries(fs) {
     const one = fs.length === 1,
       f = fs[0];
-    const job = one && touchPlayback.matches && thumbnailJobs.get(S.cards.get(f.path));
-    const canPreviewClip = job?.videoCover && job.status === "ready" && !S.loading && !S.selected.size;
+    const touchVideo = one && touchPlayback.matches && kind(f) === "video";
+    const job = touchVideo && thumbnailJobs.get(S.cards.get(f.path));
     return [
       one && (f.is_dir || canPreview(f)) && {
-        label: f.is_dir ? "打开文件夹" : canPreviewClip ? "打开视频" : "预览",
+        label: f.is_dir ? "打开文件夹" : touchVideo ? "打开视频" : "预览",
         icon: f.is_dir ? "folder" : "external",
         fn: () => openFile(f),
       },
-      canPreviewClip && {
+      job?.videoCover && !S.selected.size && {
         label: "静音预览",
         icon: "play",
+        className: "preview-clip",
+        disabled: !clipReady(job),
         fn: () => queueVideoPreview(S.cards.get(f.path), { manual: true }),
       },
       one && (f.is_dir || can("file")) && {
@@ -3091,9 +3131,7 @@
     $("viewer-status").textContent = localized(message);
   }
   async function fileOperation(action, files, extra) {
-    const params = { items: files.map(item), ...extra };
-    if (action === "delete")
-      files.forEach((file, i) => { params.items[i].version = file.image_version || file.entry_version; });
+    const params = { items: files.map(file => ({ ...item(file), version: fileVersion(file) })), ...extra };
     if (!["move", "delete", "rename"].includes(action)) return api(action, params);
     const paths = new Set(files.map(file => file.path));
     const albums = new Set(files.filter(file => file.is_dir).map(file => file.path));
@@ -3133,8 +3171,11 @@
       // and picks after fileOperation releases its pending paths. Never replay a write.
       if (S.trash && action === "delete") run(refreshTrashWhenReady);
       await run(refresh);
-      if (error.code === "item_changed")
-        throw new Error(localized("要删除的项目已变化，请重新核对后再删除。"), { cause: error });
+      if (error.code === "item_changed") {
+        const message = action === "delete" ? "要删除的项目已变化，请重新核对后再删除。" :
+          action === "rename" ? "要重命名的项目已变化，请重新核对后再重命名。" : "项目已变化，请重新核对后再操作。";
+        throw new Error(localized(message), { cause: error });
+      }
       if (!error.status || error.status >= 500)
         throw new Error(localized("无法确认操作结果，请核对文件后再重试。"), { cause: error });
       throw error;
@@ -3146,17 +3187,20 @@
       if (fs[0].is_dir) {
         activeAlbumChanged = relocateAlbumPicks(new Map([[fs[0].path, result.path]]));
       } else viewerFileChanged = viewing === fs[0].path || viewing === result.path;
-      renamePick(fs[0].path, result.path);
+      renamePick(fs[0], result.path, result.version);
+      relocateUploadRows(new Map([[fs[0].path, result.path]]));
     }
     if (result.album_changes) {
       const changes = new Map(Object.entries(result.album_changes));
       // A vacated destination can still be selected in its parent's saved view.
       unselectPaths(new Set([...changes.keys(), ...changes.values()].filter(Boolean)));
       activeAlbumChanged = relocateAlbumPicks(changes);
+      relocateUploadRows(changes);
     }
     if (result.file_changes) {
       const paths = new Set(Object.entries(result.file_changes).flat().filter(Boolean));
       unselectPaths(paths);
+      relocateUploadRows(new Map(Object.entries(result.file_changes)));
       viewerFileChanged = paths.has(viewing);
     }
     if (action === "move" || action === "copy") {
@@ -4048,6 +4092,11 @@
             : (metadata.filesize != null && metadata.filesize !== f.filesize) ||
               (metadata.mtime != null && metadata.mtime !== f.mtime);
           if (replaced) {
+            // A retry can learn about a replacement before its new listing arrives.
+            if (S.selected.has(f.path) && S.selected.get(f.path) !== metadata.image_version) {
+              unselectPaths(new Set([f.path]));
+              updateSelection();
+            }
             // A listing already in flight can predate the replacement. Start
             // a fresh one and let refreshViewedPhoto reopen any image requested
             // with the old version, including a retry that beat its details.
@@ -4498,6 +4547,12 @@
     }
     S.directoryCache.clear();
     S.directoryDirty = true;
+    // An atomic save replaces the file. Carry a pick forward only from the
+    // exact version the server edited, never from a namesake.
+    if (result.previous_version && result.version && S.selected.get(target.path) === result.previous_version) {
+      S.selected.set(target.path, result.version);
+      savePicks();
+    }
     // A save confirms only the submitted snapshot. Do not clear newer edits
     // or replace another file's status when its predecessor finishes saving.
     if (S.viewer === v && v.request === request &&
@@ -4833,36 +4888,40 @@
     pendingResultPreview = null;
     uploadResultAttempt++;
   }
-  async function openUploadedFile(path) {
+  async function openUploadedFile(q) {
+    const path = q.savedPath;
     const dir = parentOf(path);
     cancelResultPreview();
-    if (S.trash || dir !== S.dir) {
-      const attempt = uploadResultAttempt;
-      let problem;
-      try { await api("file", { file: path }, "HEAD"); }
-      catch (error) { problem = error; }
-      if (attempt !== uploadResultAttempt || $("upload-panel").hidden ||
-          document.querySelector("dialog[open]")) return;
-      if (problem) {
-        if (problem.status === 400 || problem.status === 404) return toast("上传的文件已移动或删除", true);
-        throw problem;
-      }
+    const attempt = uploadResultAttempt;
+    let problem, version;
+    try {
+      version = await api("file", { file: path, uploaded_file_id: q.fileID, page_scope: C.upload_scope }, "HEAD");
+    } catch (error) { problem = error; }
+    if (attempt !== uploadResultAttempt || path !== q.savedPath || !q.row.isConnected ||
+        $("upload-panel").hidden || document.querySelector("dialog[open]")) return;
+    if (problem) {
+      if (problem.status === 400 || problem.status === 404) return toast("上传的文件已移动或删除", true);
+      if (problem.status === 409) return toast("上传的文件已变化，请在相册中重新选择。", true);
+      throw problem;
     }
+    if (!version) return toast("上传的文件已变化，请在相册中重新选择。", true);
     $("upload-panel").hidden = true;
     S.directoryCache.delete(dir);
-    return loadResultFile(dir, path, "上传的文件已移动或删除", $("upload-panel"));
+    return loadResultFile(dir, path, "上传的文件已移动或删除", $("upload-panel"), version);
   }
-  function loadResultFile(dir, path, missingMessage, uploadPanel) {
+  function loadResultFile(dir, path, missingMessage, uploadPanel, version) {
     const listing = !S.trash && dir === S.dir ? reloadCurrentDirectory() : navigate(dir);
     // Transfers can supersede this read. Open the latest requested file from the listing that renders.
-    pendingResultPreview = { path, visit: directoryVisit, missingMessage, uploadPanel };
+    pendingResultPreview = { path, visit: directoryVisit, missingMessage, uploadPanel, version };
     return listing;
   }
   function revealResultFile() {
-    const { path, visit, missingMessage, uploadPanel } = pendingResultPreview;
+    const { path, visit, missingMessage, uploadPanel, version } = pendingResultPreview;
     pendingResultPreview = null;
     if (visit !== directoryVisit || S.loadError || (uploadPanel && !uploadPanel.hidden) || document.querySelector("dialog[open]")) return;
     const file = S.files.find(f => f.path === path && !f.is_dir);
+    if (file && version && fileVersion(file) !== version)
+      return toast("上传的文件已变化，请在相册中重新选择。", true);
     if (file) return openFile(file);
     toast(missingMessage, true);
   }
@@ -5037,12 +5096,16 @@
     q.bar.style.width = percent + "%";
     q.statusText.textContent = Math.round(percent) + "%";
   }
+  const newUploadID = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
   function uploadLegacy(q) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       q.xhr = xhr;
       xhr.open("POST", apiURL("upload"));
       xhr.setRequestHeader("X-Gallery-CSRF", C.session_token || "");
+      // Browser-level retransmissions and explicit retries share this row's ID.
+      q.uploadID ||= newUploadID();
+      xhr.setRequestHeader("X-Gallery-Upload-ID", q.uploadID);
       xhr.withCredentials = true;
       xhr.upload.addEventListener("progress", (e) => {
         if (e.lengthComputable) updateUploadProgress(q, (e.loaded / e.total) * 100);
@@ -5351,7 +5414,7 @@
       uploadInterrupted(q);
       // Persist the proposed reservation before sending it. A lost response or
       // a reload can then recover the same reservation with upload_status.
-      q.resumeID ||= Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+      q.resumeID ||= newUploadID();
       saveResume(q, {expires_at: Math.floor(Date.now() / 1000) + 7 * 86400});
       try {
         state = await api("upload_init", {id:q.resumeID, dir:q.dir, relativePath:q.relativePath, filename:q.file.name,
@@ -5399,18 +5462,33 @@
     await acknowledgeResume(q,result);
     return result;
   }
-  function finishUpload(q, result) {
-    const savedPath = result.path;
+  function setUploadLink(q, savedPath) {
+    q.savedPath = savedPath;
     const prefix = q.dir ? q.dir + "/" : "";
     const name = savedPath.startsWith(prefix) ? savedPath.slice(prefix.length) : savedPath;
-    const label = can("file") && can("files")
-      ? btn(name, null, () => openUploadedFile(savedPath), "upload-row-name")
+    const label = q.fileID && can("file") && can("files")
+      ? btn(name, null, () => openUploadedFile(q), "upload-row-name")
       : el("span", "upload-row-name", name);
     label.title = "/" + savedPath;
     q.row.querySelector(".upload-row-name").replaceWith(label);
+  }
+  function relocateUploadRows(changes) {
+    if (!completedUploads) return;
+    for (const q of S.uploadQueue) {
+      for (let path = q.savedPath; path; path = parentOf(path)) {
+        if (!changes.has(path)) continue;
+        const target = changes.get(path);
+        if (target) setUploadLink(q, target + q.savedPath.slice(path.length));
+        break;
+      }
+    }
+  }
+  function finishUpload(q, result) {
+    q.fileID = result.file_id;
+    setUploadLink(q, result.path);
     q.progress = 100;
     setUploadStatus(q, "done");
-    return savedPath;
+    return result.path;
   }
   async function refreshUploadedPaths(paths) {
     S.directoryCache.clear();
@@ -6945,6 +7023,7 @@
       scheduleSubalbumSearch();
       render();
     });
+    $("search").addEventListener("blur", scheduleTouchPreview);
     $("search-subalbums").onchange = e => {
       S.searchSubalbums = e.target.checked;
       scheduleSubalbumSearch();
@@ -7000,7 +7079,7 @@
           fn: () => {
             touchPreviews = !touchPreviews;
             storage.set("touchPreviews", String(touchPreviews));
-            lastTouchCard = null;
+            finishedTouchCard = null;
             if (touchPreviews) scheduleTouchPreview();
           },
         });
@@ -7205,7 +7284,6 @@
     window.addEventListener("scroll", () => {
       stopVideoPreview();
       if (previewTouch) {
-        previewTouch.scrolled = true;
         scrollTouchX = previewTouch.x;
       } else scheduleTouchPreview();
       // Scrolling a trigger into view can dispatch its scroll event after the click.

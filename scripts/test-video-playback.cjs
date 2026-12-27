@@ -395,7 +395,9 @@ async function testVideoPreviews({ browser, context, base, data, record }) {
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "5", "-c:a", "aac", "-b:a", "32k",
       "-movflags", "+faststart", source,
     ]);
-    for (const name of names.slice(1)) await fs.copyFile(source, path.join(album, name));
+    await fs.copyFile(source, path.join(album, names[1]));
+    await checkTouch({ singleScreen: true });
+    await fs.copyFile(source, path.join(album, names[2]));
     await check({ isMobile: true, hasTouch: true, reducedMotion: "reduce" });
     await check({ isMobile: true, hasTouch: true, saveData: true });
     await check({ reducedMotion: "reduce" });
@@ -543,7 +545,7 @@ async function testVideoPreviews({ browser, context, base, data, record }) {
     }
   }
 
-  async function checkTouch() {
+  async function checkTouch({ singleScreen = false } = {}) {
     const page = await browser.newPage({
       storageState, isMobile: true, hasTouch: true, viewport: { width: 390, height: 740 },
     });
@@ -576,9 +578,58 @@ async function testVideoPreviews({ browser, context, base, data, record }) {
     }
     try {
       await page.clock.install();
-      const start = Date.now();
-      await page.goto(base + "/?dir=" + encodeURIComponent(dir));
       const first = cards.first();
+      const url = base + "/?dir=" + encodeURIComponent(dir);
+      if (singleScreen) {
+        const isPoster = u => u.pathname === "/api/file" && u.searchParams.has("video_thumb");
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(isPoster, async route => {
+          await held;
+          await route.continue().catch(() => {});
+        });
+        try {
+          await page.goto(url);
+          await first.locator(".file-menu-button").tap();
+          await item("打开视频").waitFor();
+          assert.ok(await item("静音预览").isDisabled());
+          assert.equal(await item("预览").count(), 0);
+          await staysStill();
+        } finally {
+          release();
+        }
+        await cover(first).waitFor();
+        await page.unroute(isPoster);
+        await item("静音预览").tap();
+        await playing(first);
+        assert.deepEqual(originals, []);
+        record("a slow poster leaves Open video unambiguous and enables the same open menu's muted action in place");
+
+        await page.reload();
+        await cover(first).waitFor();
+        assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+        const layout = page.locator("#layout-button");
+        await layout.tap();
+        await staysStill();
+        await layout.tap();
+        await playing(first);
+        const pick = first.getByRole("checkbox");
+        await pick.tap();
+        await staysStill();
+        await pick.tap();
+        await playing(first);
+        const search = page.locator("#search");
+        await search.tap();
+        await search.fill("mp4");
+        await staysStill();
+        await search.blur();
+        await playing(first);
+        assert.deepEqual(originals, []);
+        record("a one-screen video album restarts idle detection after closing a menu, clearing picks and leaving search");
+        return;
+      }
+      const start = Date.now();
+      await page.goto(url);
       await cover(first).waitFor();
       const video = await playing(first);
       assert.ok(previews[0].time - start >= 850, "the first request waits for idle time");
@@ -600,6 +651,37 @@ async function testVideoPreviews({ browser, context, base, data, record }) {
       await playing(next);
       assert.deepEqual(originals, []);
       record("touch idle plays one inline muted stream and a scroll waits for release before choosing the nearest row and column");
+
+      const nudge = pixels => page.evaluate(pixels => new Promise(resolve => {
+        window.addEventListener("scroll", () => resolve(), { once: true });
+        window.scrollBy(0, pixels);
+      }), pixels);
+      let releaseFirst;
+      const firstFrame = new Promise(resolve => { releaseFirst = resolve; });
+      await page.route(isPreview, async route => {
+        await firstFrame;
+        await route.abort().catch(() => {});
+      }, { times: 1 });
+      try {
+        await Promise.all([
+          page.waitForRequest(r => isPreview(new URL(r.url()))),
+          nudge(14),
+        ]);
+        assert.equal(await clips.count(), 1);
+        assert.equal(await clips.getAttribute("data-ready"), null);
+        await nudge(-14);
+      } finally {
+        releaseFirst();
+      }
+      const resumed = await playing(next);
+      assert.deepEqual(originals, []);
+      record("a small scroll can interrupt playback or a pending first frame and the same centered card previews after settling");
+      await resumed.evaluate(v => { v.playbackRate = 8; });
+      await page.waitForFunction(v => v.currentTime > 15, resumed);
+      await clips.waitFor({ state: "detached" });
+      await nudge(14);
+      await staysStill();
+      record("a naturally finished touch clip stays still after a small adjustment on the same card");
 
       await page.locator("#layout-button").tap();
       await item("关闭视频自动预览").tap();

@@ -485,6 +485,28 @@ module.exports = async function testOrganizeAlbum({ browser, context, base, data
     assert.equal(await fs.readFile(path.join(source, plain), "utf8"), "different document");
     record("a replaced source blocks the move before its destination album is created");
 
+    for (const [action, label, target, message] of [
+      ["rename", "重命名", "应该不存在.txt", "要重命名的项目已变化，请重新核对后再重命名。"],
+      ["move", "移动到…", "/精选", "项目已变化，请重新核对后再操作。"],
+    ]) {
+      // Another client replaces the entry while this page still has the old listing.
+      await fileMenu(plain, label);
+      await field.fill(target);
+      const replacement = path.join(source, "另一份.tmp");
+      await fs.writeFile(replacement, "different document");
+      await fs.rename(replacement, path.join(source, plain));
+      const [response] = await Promise.all([
+        page.waitForResponse(base + "/api/" + action),
+        page.locator("#dialog-submit").tap(),
+      ]);
+      assert.equal(response.status(), 409);
+      assert.equal((await response.json()).code, "item_changed");
+      await page.getByText(message, { exact: true }).first().waitFor();
+      await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+      assert.equal(await fs.readFile(path.join(source, plain), "utf8"), "different document");
+    }
+    record("stale rename and move prompts cannot change a replacement even without a browser refresh");
+
     const destinations = await fs.mkdtemp(path.join(data, "分页目标-"));
     await Promise.all(Array.from({ length: 81 }, (_, i) => fs.mkdir(path.join(destinations, "候选相册" + i))));
     await page.reload();

@@ -50,6 +50,24 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await search.fill("");
     record("album search matches every term in any order across full-width and composed spellings, and ignores surrounding whitespace");
 
+    await checkbox(note).check();
+    await checkbox(first).check();
+    await search.fill(first);
+    await selection(2, 1);
+    const originalNote = path.join(album, note);
+    const stamp = await fs.stat(originalNote);
+    await fs.writeFile(originalNote + ".new", "笔记旅行");
+    await fs.utimes(originalNote + ".new", stamp.atime, stamp.mtime);
+    await fs.rename(originalNote + ".new", originalNote);
+    await page.reload();
+    await card(first).waitFor();
+    await selection(1, 0);
+    await search.fill("");
+    assert.ok(await checkbox(first).isChecked());
+    assert.equal(await checkbox(note).isChecked(), false);
+    await page.locator("#clear-selection").tap();
+    record("a hidden pick cannot transfer to a same-size replacement on reload, and unchanged picks survive");
+
     await checkbox(first).check();
     await checkbox("笔记").dblclick();
     assert.equal(await page.locator("#folder-name").innerText(), dir);
@@ -178,8 +196,16 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
       await fs.utimes(replacement, 1700000000, 1700000000);
       await fs.rename(replacement, path.join(album, first));
     }
+    async function reviewReplacement() {
+      await selection(1, 0);
+      assert.equal(await checkbox(first).isChecked(), false, "replacement cannot inherit the old pick");
+      assert.ok(await checkbox(note).isChecked());
+      await checkbox(first).check();
+      await selection(2, 0);
+    }
     await refreshWithOpenMenu(replacePhoto);
     assert.ok(await remove.isHidden(), "a replacement with the same name, size and mtime invalidates the old menu");
+    await reviewReplacement();
     await refreshWithOpenMenu(async () => {
       await remove.tap();
       await page.locator("#dialog-submit").waitFor();
@@ -193,6 +219,7 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     await page.getByText("要删除的项目已变化，请重新核对后再删除。", { exact: true }).waitFor();
     page.off("request", observe);
     assert.equal(requests.length, 0, "confirmation cannot delete a different photo");
+    await reviewReplacement();
     await more.tap();
     await remove.tap();
     await page.locator("#dialog-submit").waitFor();
@@ -203,7 +230,7 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
     assert.equal((await denied).status(), 409);
     await reread;
     await page.locator("#files[aria-busy]").waitFor({ state: "hidden" });
-    await selection(2, 0);
+    await reviewReplacement();
     await fs.access(path.join(album, first));
     await fs.access(path.join(album, note));
     record("the server refuses the whole deletion when a photo was replaced without a listing refresh");
@@ -455,7 +482,7 @@ module.exports = async function testSelectionFilter({ browser, context, base, da
       await card(day).press("Enter");
       await checkbox(first).waitFor();
       await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
-      assert.ok(await checkbox(first).isChecked());
+      assert.equal(await checkbox(first).isChecked(), false, "even a pending rename must not select a replacement");
       activeRefresh = page.waitForResponse(r => r.url().endsWith("/api/files_stream") &&
         r.request().postDataJSON().dir === [dir, original, day].join("/"));
     }), 200);

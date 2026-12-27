@@ -69,6 +69,18 @@ func TestSubalbumSearchScopeAndFilters(t *testing.T) {
 	}
 }
 
+func TestSubalbumSearchSigmaAtWordBoundary(t *testing.T) {
+	f := newOperationFixture(t, nil)
+	coreWrite(t, f.root, "album/ΔΡΟΜΟΣ.png", "photo")
+	coreWrite(t, f.root, "album/δρομος.jpg", "photo")
+	for _, query := range []string{"ΔΡΟΜΟ", "ΔΡΟΜΟΣ", "δρομος", "δρομοσ"} {
+		result := f.good("search_subalbums", map[string]any{"dir": "", "query": query})
+		if files := result["files"].([]any); len(files) != 2 {
+			t.Fatalf("query %q: %v", query, files)
+		}
+	}
+}
+
 func TestSubalbumSearchBounds(t *testing.T) {
 	for _, limit := range []int{10, 1000} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {

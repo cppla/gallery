@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const net = require("node:net");
+const http = require("node:http");
 const assert = require("node:assert/strict");
 const { spawn, spawnSync } = require("node:child_process");
 const { chromium } = require(
@@ -162,8 +163,11 @@ async function browserSession(browser, service, action, contextOptions = {}, use
     await page.getByLabel("密码", { exact: true }).fill(service.password);
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await page.locator("#gallery-app").waitFor();
-    gate = new UploadGate(page);
-    await gate.install();
+    await page.waitForFunction(() => !!document.querySelector("#file-input")?.onchange);
+    if (!service.uploadAttempts) {
+      gate = new UploadGate(page);
+      await gate.install();
+    }
     await action(page, gate);
     assert.deepEqual(pageErrors, [], "no browser application errors");
   } catch (error) {
@@ -969,6 +973,112 @@ async function checkRestrictedReceipts(browser, service) {
   record("accounts without file or album read access can upload and receive a plain filename");
 }
 
+// Preserve the browser's actual multipart stream. Intercepting a WebKit
+// request with page.route() can omit its file bytes.
+async function withTruncatedReceipt(service, run) {
+  const uploadAttempts = [];
+  const proxy = http.createServer((req, res) => {
+    const upstream = http.request(service.base + req.url, { method: req.method, headers: req.headers }, response => {
+      response.on("error", () => res.destroy());
+      if (req.url === "/api/upload" && response.statusCode === 200) {
+        const parts = [];
+        response.on("data", part => parts.push(part));
+        response.on("end", () => {
+          const body = Buffer.concat(parts);
+          uploadAttempts.push({ id: req.headers["x-gallery-upload-id"], receipt: body.toString() });
+          res.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length, Connection: "close" });
+          res.end(uploadAttempts.length === 1 ? body.subarray(0, body.length >> 1) : body);
+        });
+      } else {
+        res.writeHead(response.statusCode, response.headers);
+        response.pipe(res);
+      }
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
+  await new Promise((resolve, reject) => proxy.once("error", reject).listen(0, "127.0.0.1", resolve));
+  try {
+    await run({ ...service, uploadAttempts, base: "http://127.0.0.1:" + proxy.address().port });
+  } finally {
+    proxy.close();
+    proxy.closeAllConnections();
+  }
+}
+
+async function checkRetriedUpload(browser, service) {
+  await browserSession(browser, service, async page => {
+    const attempts = service.uploadAttempts;
+    const name = "清单.txt", renamed = "第一份清单.txt";
+    const input = page.locator("#file-input");
+    const receipt = name => page.locator("#upload-list").getByRole("button", { name, exact: true });
+    const file = fixture(name, "original");
+    await input.setInputFiles(file);
+    await terminal(page, 1);
+    assert.deepEqual(await statuses(page), ["失败"]);
+    await verifyFile(service, name, "original");
+    const saved = await fs.stat(path.join(service.data, name));
+    await row(page, name).getByRole("button", { name: "重试上传" }).tap();
+    await terminal(page, 1);
+    assert.deepEqual(await statuses(page), ["已完成"]);
+    assert.match(attempts[0].id, /^[0-9a-f]{64}$/);
+    assert.deepEqual(attempts[1], attempts[0]);
+    assert.ok(JSON.parse(attempts[0].receipt).file_id);
+    assert.equal((await fs.stat(path.join(service.data, name))).ino, saved.ino);
+    await verifyAbsent(service, "清单-2.txt");
+    record("lost multipart success and explicit retry return the original receipt without creating a numbered copy");
+
+    await page.locator("#upload-close").tap();
+    await page.getByRole("article", { name, exact: true }).locator(".file-menu-button").tap();
+    await page.getByRole("menuitem", { name: "重命名" }).tap();
+    await page.locator("#dialog-content input").fill(renamed);
+    await page.locator("#dialog-submit").tap();
+    await page.getByRole("article", { name: renamed, exact: true }).waitFor();
+    await input.setInputFiles(fixture(name, "new file"));
+    await terminal(page, 2);
+    assert.notEqual(attempts[2].id, attempts[0].id);
+    await receipt(renamed).tap();
+    assert.equal(await page.locator(".text-editor").inputValue(), "original");
+    await page.locator("#viewer-close").tap();
+    await page.locator("#viewer").waitFor({ state: "hidden" });
+    await page.locator("#more-button").tap();
+    await page.getByRole("menuitem", { name: "查看上传队列" }).tap();
+    const full = path.join(service.data, name);
+    await fs.writeFile(full + ".replacement", "replaced");
+    await fs.rename(full + ".replacement", full);
+    await receipt(name).tap();
+    const changed = page.getByText("上传的文件已变化，请在相册中重新选择。", { exact: true });
+    await changed.waitFor();
+    assert.ok(await receipt(name).isVisible());
+    assert.ok(await page.locator("#viewer").isHidden());
+    record("upload rows follow a local rename and never open a namesake placed by another client");
+    await input.setInputFiles(fixture(name, "replaced"));
+    await terminal(page, 3);
+    const copy = "清单-2.txt";
+    await verifyFile(service, copy, "replaced");
+    record("a deliberate new submission still follows the normal keep-both policy");
+
+    // Replace the file between the successful HEAD check and the album read.
+    await changed.waitFor({ state: "hidden" });
+    await page.getByRole("article", { name: copy, exact: true }).waitFor();
+    await page.route("**/api/files_stream", async route => {
+      const pathToCopy = path.join(service.data, copy);
+      await fs.writeFile(pathToCopy + ".replacement", "new copy");
+      await fs.rename(pathToCopy + ".replacement", pathToCopy);
+      await route.continue();
+    }, { times: 1 });
+    const [head] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "HEAD" && new URL(r.url()).searchParams.get("file") === copy),
+      receipt(copy).tap(),
+    ]);
+    assert.equal(head.status(), 200);
+    await changed.waitFor();
+    assert.ok(await page.locator("#viewer").isHidden());
+    await verifyFile(service, copy, "new copy");
+    record("an upload replaced between the identity check and the fresh listing never opens the replacement");
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+}
+
 async function checkUploadReceipts(browser, service) {
   const intermediatePage = { status: 200, contentType: "text/html", body: "<title>Sign in</title>" };
   await browserSession(browser, service, async (page, gate) => {
@@ -1330,6 +1440,10 @@ async function checkMobileControls(browser, service) {
     const options = { headless: true };
     if (process.env.PLAYWRIGHT_CHANNEL !== "bundled") options.channel = process.env.PLAYWRIGHT_CHANNEL || "chrome";
     browser = await chromium.launch(options);
+    service = await startService(temp, 2, { upload_exists: "increment" });
+    await withTruncatedReceipt(service, proxy => checkRetriedUpload(browser, proxy));
+    await service.stop();
+    service = null;
     service = await startService(temp, 4);
     await checkQuotedUploadNames(browser, service);
     await checkUploadReceipts(browser, service);

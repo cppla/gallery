@@ -158,6 +158,10 @@ func operationItems(name string, directory bool) []Item {
 }
 
 func (f *operationFixture) upload(name string, contents []byte, fields map[string]string) (int, []byte) {
+	return f.uploadWithID("", name, contents, fields)
+}
+
+func (f *operationFixture) uploadWithID(id, name string, contents []byte, fields map[string]string) (int, []byte) {
 	f.t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -177,7 +181,120 @@ func (f *operationFixture) upload(name string, contents []byte, fields map[strin
 	req, _ := http.NewRequest("POST", f.server.URL+"/api/upload", &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("X-Gallery-CSRF", f.token)
+	if id != "" {
+		req.Header.Set("X-Gallery-Upload-ID", id)
+	}
 	return f.do(req)
+}
+
+func TestConcurrentMultipartRetriesPublishOnce(t *testing.T) {
+	f := newOperationFixture(t, map[string]any{"upload_exists": "increment", "upload_concurrency": 4})
+	coreWrite(t, f.root, "album/keep.txt", "keep")
+	id := randomID()
+	var replies [4][]byte
+	t.Run("requests", func(t *testing.T) {
+		for i := range replies {
+			t.Run("upload", func(t *testing.T) {
+				t.Parallel()
+				client := *f
+				client.t = t
+				status, body := client.uploadWithID(id, "note.txt", []byte("one"), map[string]string{"dir": "album"})
+				if status != http.StatusOK {
+					t.Fatalf("upload %d: %s", status, body)
+				}
+				replies[i] = body
+			})
+		}
+	})
+	for _, reply := range replies[1:] {
+		if !bytes.Equal(replies[0], reply) {
+			t.Fatalf("different receipts for concurrent retries: %s and %s", replies[0], reply)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(f.root, "album", "note.txt")); err != nil || string(data) != "one" {
+		t.Fatalf("wrong contents: %q %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.root, "album", "note-2.txt")); !os.IsNotExist(err) {
+		t.Fatalf("concurrent retry created a duplicate: %v", err)
+	}
+}
+
+func TestMultipartRetryReplaysReceiptOnlyForIdenticalSubmission(t *testing.T) {
+	for _, policy := range []string{"increment", "fail", "overwrite"} {
+		t.Run(policy, func(t *testing.T) {
+			f := newOperationFixture(t, map[string]any{"upload_exists": policy})
+			id := randomID()
+			send := func(id, data, dir string, want int) []byte {
+				t.Helper()
+				status, body := f.uploadWithID(id, "note.txt", []byte(data), map[string]string{"dir": dir})
+				if status != want {
+					t.Fatalf("upload %d, want %d: %s", status, want, body)
+				}
+				return body
+			}
+			send("invalid", "original", "", http.StatusBadRequest)
+			first := send(id, "original", "", http.StatusOK)
+			var result struct {
+				FileID string `json:"file_id"`
+			}
+			if err := json.Unmarshal(first, &result); err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(f.root, "note.txt")
+			st, err := os.Stat(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkIdentity := func(want int) {
+				t.Helper()
+				if result.FileID == "" {
+					if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+						t.Fatal("missing uploaded file identity")
+					}
+					return
+				}
+				req, _ := http.NewRequest(http.MethodHead, f.server.URL+"/api/file?file=note.txt&uploaded_file_id="+result.FileID, nil)
+				resp, err := f.client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != want || (want == http.StatusOK && resp.Header.Get("X-Gallery-Entry-Version") == "") {
+					t.Fatalf("wrong upload identity response: %d, want %d", resp.StatusCode, want)
+				}
+			}
+			checkIdentity(http.StatusOK)
+			checkReplay := func() {
+				t.Helper()
+				if replay := send(id, "original", "", http.StatusOK); !bytes.Equal(first, replay) {
+					t.Fatalf("different receipts: %s and %s", first, replay)
+				}
+			}
+			checkReplay()
+			if after, err := os.Stat(file); err != nil || !os.SameFile(st, after) {
+				t.Fatalf("retry replaced the saved file: %v", err)
+			}
+			send(id, "changed!", "", http.StatusConflict)
+			coreWrite(t, f.root, "album/keep.txt", "keep")
+			send(id, "original", "album", http.StatusConflict)
+			if err := os.Rename(file, file+".moved"); err != nil {
+				t.Fatal(err)
+			}
+			checkReplay()
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Fatalf("retry resurrected a moved file: %v", err)
+			}
+			send(randomID(), "new file", "", http.StatusOK)
+			checkIdentity(http.StatusConflict)
+			checkReplay()
+			if data, err := os.ReadFile(file); err != nil || string(data) != "new file" {
+				t.Fatalf("retry overwrote the new file: %q %v", data, err)
+			}
+			if _, err := os.Stat(filepath.Join(f.root, "note-2.txt")); !os.IsNotExist(err) {
+				t.Fatalf("retry created a numbered copy: %v", err)
+			}
+		})
+	}
 }
 
 func TestOperationsRoundTrip(t *testing.T) {
@@ -412,10 +529,11 @@ func TestCopyMoveOverwritesOnlyOlderAndRejectsSelf(t *testing.T) {
 	}
 }
 
-func TestDeleteRejectsReplacedSelectionBeforeFirstRemoval(t *testing.T) {
+func TestFileOperationsRejectReplacedSelectionBeforeFirstChange(t *testing.T) {
 	f := newOperationFixture(t, map[string]any{"trash_enabled": false})
 	coreWrite(t, f.root, "first.txt", "keep")
 	coreWrite(t, f.root, "second.jpg", "old")
+	coreWrite(t, f.root, "dest/existing.txt", "other")
 	listing := f.good("files", map[string]any{"dir": ""})["files"].(map[string]any)
 	version := listing["second.jpg"].(map[string]any)["image_version"]
 	if version == nil {
@@ -435,9 +553,18 @@ func TestDeleteRejectsReplacedSelectionBeforeFirstRemoval(t *testing.T) {
 	if err := os.Rename(filepath.Join(f.root, "incoming.jpg"), target); err != nil {
 		t.Fatal(err)
 	}
-	status, body := f.post("delete", map[string]any{"items": items})
-	if status != http.StatusConflict || !bytes.Contains(body, []byte("item_changed")) {
-		t.Fatalf("stale selection: %d %s", status, body)
+	for _, action := range []string{"delete", "move", "copy", "rename", "duplicate", "zip", "unzip"} {
+		params := map[string]any{"items": items, "dir": "dest"}
+		if action == "rename" {
+			params["items"], params["name"] = items[1:], "renamed.jpg"
+		}
+		status, body := f.post(action, params)
+		if status != http.StatusConflict || !bytes.Contains(body, []byte("item_changed")) {
+			t.Fatalf("stale %s selection: %d %s", action, status, body)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(f.root, "dest")); err != nil || len(entries) != 1 {
+		t.Fatalf("stale batch changed destination: %v %v", entries, err)
 	}
 	for name, want := range map[string]string{"first.txt": "keep", "second.jpg": "new"} {
 		if got, err := os.ReadFile(filepath.Join(f.root, name)); err != nil || string(got) != want {
@@ -451,6 +578,25 @@ func TestDeleteRejectsReplacedSelectionBeforeFirstRemoval(t *testing.T) {
 		t.Fatal("missing or stale entry version")
 	}
 	f.good("delete", map[string]any{"items": items})
+}
+
+func TestRenameReturnsNewVersionWithoutDeletePermission(t *testing.T) {
+	f := newOperationFixture(t, map[string]any{"allow_all": false, "allow_files": true, "allow_rename": true})
+	coreWrite(t, f.root, "original.txt", "original")
+	list := func(name string) any {
+		files := f.good("files", map[string]any{"dir": ""})["files"].(map[string]any)
+		return files[name].(map[string]any)["entry_version"]
+	}
+	version := list("original.txt")
+	if version == nil && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("file identity not available")
+	}
+	renamed := f.good("rename", map[string]any{
+		"items": []map[string]any{{"path": "original.txt", "version": version}}, "name": "new.txt",
+	})
+	if version == nil || renamed["version"] == version || renamed["version"] != list("new.txt") {
+		t.Fatalf("unexpected rename versions: %v, %v", version, renamed)
+	}
 }
 
 func TestPartialTrashReportsOnlyDeletedAlbums(t *testing.T) {

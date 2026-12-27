@@ -139,6 +139,10 @@ func TestResumableRestartAndIdempotentCompletion(t *testing.T) {
 	resumeChunkTest(f, id, 9, data[9:], 200)
 	first := resumeCall(f, "upload_complete", map[string]any{"id": id}, 200)
 	second := resumeCall(f, "upload_complete", map[string]any{"id": id}, 200)
+	published, err := os.Stat(filepath.Join(c.Root, "resumed.txt"))
+	if err != nil || first["file_id"] != uploadedFileIdentity(f.app.root.Name(), published) || first["file_id"] != second["file_id"] {
+		t.Fatalf("completion lost uploaded file identity: %v %v", first, err)
+	}
 	if first["path"] != "resumed.txt" || second["path"] != first["path"] || second["completed"] != true {
 		t.Fatal(first, second)
 	}

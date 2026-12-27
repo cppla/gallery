@@ -544,6 +544,7 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.ok(await zoom.isDisabled());
     assert.ok(await rotate.isDisabled());
     await page.locator("#viewer-select").tap();
+    assert.equal(await page.locator("#viewer-select").getAttribute("aria-pressed"), "true");
     const entry = await page.evaluate(() => [location.href, history.length]);
     await page.waitForFunction(() => document.querySelector("#viewer-info").textContent.includes("800 × 400"));
     await fs.writeFile(path.join(album, retryName), fixturePNG(400, 800));
@@ -553,11 +554,12 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal(await viewerTitle(), retryName);
     assert.ok(await zoom.isEnabled());
     assert.ok(await rotate.isEnabled());
-    assert.equal(await page.locator("#viewer-select").getAttribute("aria-pressed"), "true");
+    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
+    assert.equal(await page.locator("#viewer-select").getAttribute("aria-pressed"), "false");
+    await page.locator("#viewer-select").tap();
     assert.deepEqual(await page.evaluate(() => [location.href, history.length]), entry);
     assert.equal(retryRequests.length, 2);
     assert.notEqual(retryRequests[0], retryRequests[1]);
-    await page.waitForFunction(() => !document.querySelector("#files").hasAttribute("aria-busy"));
     await page.locator("#viewer-next").tap();
     assert.notEqual(await viewerTitle(), retryName);
     await page.locator("#viewer-prev").tap();
@@ -568,7 +570,7 @@ module.exports = async function testViewerPhotos({ browser, context, base, data,
     assert.equal(await retryCard.getByRole("checkbox").isChecked(), true);
     await retryCard.locator("img[data-ready=true]").waitFor();
     assert.equal(await retryCard.locator("img").evaluate(img => img.naturalHeight / img.naturalWidth), 2);
-    record("a phone reloads a failed photo in place and retains its album, viewer history and selection");
+    record("retrying a photo keeps the viewer history and only an explicit new pick selects its replacement");
     record("a replacement loaded on retry keeps its new dimensions across flips and refreshes its album thumbnail");
     await page.locator("#layout-button").tap();
     await page.getByRole("menuitem", { name: "列表", exact: true }).tap();

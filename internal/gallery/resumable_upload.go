@@ -52,6 +52,7 @@ type resumeRecord struct {
 	Expires        int64  `json:"expires_at"`
 	State          string `json:"state"`
 	Destination    string `json:"destination,omitempty"`
+	FileID         string `json:"file_id,omitempty"`
 	Temporary      string `json:"temporary,omitempty"`
 	Acknowledged   bool   `json:"acknowledged,omitempty"`
 	AcknowledgedAt int64  `json:"acknowledged_at,omitempty"`
@@ -148,6 +149,9 @@ func readResumeRecord(dir *os.Root, id string) (*resumeRecord, error) {
 	}
 	if rec.Destination != "" && (!safeResumeRelative(rec.Destination) || rec.Destination == ".") {
 		return nil, errors.New("invalid upload destination")
+	}
+	if rec.FileID != "" && !validResumeID(rec.FileID) {
+		return nil, errors.New("invalid uploaded file identity")
 	}
 	return &rec, nil
 }
@@ -284,6 +288,7 @@ func resumeResponse(rec *resumeRecord, chunk int64) map[string]any {
 	out := map[string]any{"success": true, "id": rec.ID, "offset": rec.Offset, "size": rec.Size, "chunk_size": chunk, "expires_at": rec.Expires, "completed": rec.State == "complete", "fingerprint": rec.Fingerprint, "fingerprint_algorithm": rec.Algorithm, "acknowledged": rec.Acknowledged}
 	if rec.State == "complete" {
 		out["path"] = rec.Destination
+		out["file_id"] = rec.FileID
 		out["filename"] = path.Base(rec.Destination)
 		out["url"] = galleryFileURL(rec.Destination)
 	}
@@ -884,6 +889,9 @@ func (s *Server) completeResume(r *http.Request, dir *os.Root, rec *resumeRecord
 	}
 	if err == nil {
 		err = file.Sync()
+	}
+	if err == nil {
+		rec.FileID, err = uploadFileID(s.fs(r).Name(), file)
 	}
 	closeErr := file.Close()
 	if err != nil {

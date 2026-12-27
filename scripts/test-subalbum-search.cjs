@@ -12,6 +12,9 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
   }
   await fs.writeFile(path.join(root, "2025", "海边笔记.txt"), "notes");
   await fs.copyFile(path.join(data, name), path.join(root, "2025", "山顶.png"));
+  const greek = "ΔΡΟΜΟΣ.png";
+  for (const dir of [root, path.join(root, "2024")])
+    await fs.copyFile(path.join(data, name), path.join(dir, greek));
   const {cookies} = await context.storageState();
   const mobile = await browser.newContext({
     storageState: {cookies, origins: []}, viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true,
@@ -27,6 +30,17 @@ module.exports = async function testSubalbumSearch({ browser, context, base, dat
     const panel = page.locator("#subalbum-results"), rows = panel.locator(".subalbum-result");
     assert.equal(await panel.isVisible(), false);
     await scope.tap();
+    await rows.nth(2).waitFor();
+    for (const query of ["ΔΡΟΜΟ", "ΔΡΟΜΟΣ", "δρομος", "δρομοσ"]) {
+      const searched = page.waitForResponse(r => r.url().endsWith("/api/search_subalbums") &&
+        r.request().postDataJSON().query === query);
+      await input.fill(query);
+      await searched;
+      await rows.getByRole("button", { name: greek, exact: true }).waitFor();
+      assert.equal(await page.getByRole("article", { name: greek, exact: true }).count(), 1);
+    }
+    record("current and nested albums match Greek filenames equally with either form of final sigma");
+    await input.fill("海边");
     await rows.nth(2).waitFor();
     await page.getByRole("button", {name:"只看照片", exact:true}).tap();
     await page.waitForFunction(() => document.querySelector("#subalbum-status").textContent.includes("2 项"));

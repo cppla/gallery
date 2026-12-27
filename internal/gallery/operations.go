@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -72,11 +73,11 @@ func (s *Server) operationResult(r *http.Request, action string, p Params) (int,
 			return operationFailure(http.StatusForbidden, "Invalid item path")
 		}
 		info, e := s.fs(r).Stat(name)
-		// Validate the entire selection under the operation lock before moving
-		// even the first item to trash. Older clients omit the version.
-		if action == "delete" && item.Version != "" && (e != nil || info.IsDir() != item.IsDir ||
+		// Check every supplied version under the operation lock before changing
+		// the first item in a batch. Older clients omit the version.
+		if item.Version != "" && (e != nil || info.IsDir() != item.IsDir ||
 			entryVersion(s.fs(r).Name(), name, info) != item.Version) {
-			return http.StatusConflict, map[string]any{"success": false, "code": "item_changed", "error": "Selection changed; review the files before deleting"}
+			return http.StatusConflict, map[string]any{"success": false, "code": "item_changed", "error": "Selection changed; review the files before continuing"}
 		}
 		if e != nil || info.IsDir() != item.IsDir {
 			return operationFailure(http.StatusBadRequest, "Item does not exist or has changed type")
@@ -91,7 +92,7 @@ func (s *Server) operationResult(r *http.Request, action string, p Params) (int,
 	}
 	first := paths[0]
 	name := strings.TrimSpace(p.String("name"))
-	var dest string
+	var dest, priorVersion string
 	if _, present := p["name"]; present && name != "" {
 		if !operationNameAllowed(name) {
 			return operationFailure(http.StatusBadRequest, "Invalid filename")
@@ -192,6 +193,7 @@ func (s *Server) operationResult(r *http.Request, action string, p Params) (int,
 				recordAuditOperation(r, first, first, false, false)
 				return http.StatusConflict, map[string]any{"success": false, "code": "text_changed", "error": "Text changed since it was opened"}
 			}
+			priorVersion = entryVersion(s.fs(r).Name(), first, info)
 		}
 		err = operationAtomicWrite(r.Context(), s.fs(r), first, strings.NewReader(text), int64(len(text)), info.Mode().Perm())
 	case "zip":
@@ -368,11 +370,20 @@ func (s *Server) operationResult(r *http.Request, action string, p Params) (int,
 	if action == "text_edit" {
 		if _, conditional := p["text_version"]; conditional {
 			response["text_version"] = textVersion([]byte(p.String("text")))
+			if st, err := s.fs(r).Stat(first); err == nil {
+				response["previous_version"] = priorVersion
+				response["version"] = entryVersion(s.fs(r).Name(), first, st)
+			}
 		}
 	}
 	if dest != "" {
 		response["path"] = dest
 		response["filename"] = path.Base(dest)
+		if action == "rename" {
+			if st, err := s.fs(r).Stat(dest); err == nil {
+				response["version"] = entryVersion(s.fs(r).Name(), dest, st)
+			}
+		}
 	}
 	return http.StatusOK, response
 }
@@ -925,6 +936,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p Params) 
 		recordAuditOperation(r, filename, "", false, commitStarted)
 		fail(w, status, message)
 	}
+	id := r.Header.Get("X-Gallery-Upload-ID")
+	if id != "" && !validResumeID(id) {
+		reject(http.StatusBadRequest, "Invalid upload identifier")
+		return
+	}
 	select {
 	case s.uploadSlots <- struct{}{}:
 		defer func() { <-s.uploadSlots }()
@@ -957,13 +973,30 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p Params) 
 		reject(http.StatusBadRequest, "Expected multipart upload")
 		return
 	}
+	// Creating or removing a staging entry changes the root directory while
+	// a concurrent commit may be checking its names. Serialize those two
+	// directory changes, but never hold the lock while receiving the body.
+	s.opMu.Lock()
 	file, temporary, err := operationTemp(s.fs(r), ".")
+	s.opMu.Unlock()
 	if err != nil {
 		reject(http.StatusInternalServerError, "Unable to create upload temporary file")
 		return
 	}
-	defer file.Close()
-	defer s.fs(r).Remove(temporary)
+	defer func() {
+		if temporary == "" {
+			return // commitMultipart took ownership of the closed staging file.
+		}
+		file.Close()
+		s.opMu.Lock()
+		s.fs(r).Remove(temporary)
+		s.opMu.Unlock()
+	}()
+	digest := sha256.New()
+	var dst io.Writer = file
+	if id != "" {
+		dst = io.MultiWriter(file, digest)
+	}
 	fileCount, fieldCount, fieldBytes := 0, 0, 0
 	for {
 		part, e := reader.NextPart()
@@ -995,7 +1028,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p Params) 
 				break
 			}
 			filename = strings.Clone(rawName)
-			_, err = operationCopy(r.Context(), file, part, max)
+			_, err = operationCopy(r.Context(), dst, part, max)
 		} else {
 			fieldCount++
 			fieldBytes += len(fieldName)
@@ -1055,6 +1088,10 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p Params) 
 	if err == nil {
 		err = file.Sync()
 	}
+	var fileID string
+	if err == nil {
+		fileID, err = uploadFileID(s.fs(r).Name(), file)
+	}
 	if err == nil {
 		err = file.Close()
 	}
@@ -1065,29 +1102,35 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, p Params) 
 	// The file commit is atomic, but folder uploads may create parent
 	// directories first. A late failure cannot promise a completely unchanged tree.
 	commitStarted = true
-	dest, err := s.commitUpload(r, p, filename, temporary)
+	receipt, err := s.commitMultipart(r, p, filename, temporary, id, fileID, digest.Sum(nil))
+	temporary = ""
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			status = http.StatusRequestTimeout
+		} else if errors.Is(err, errUploadIDConflict) {
+			commitStarted = false
+			status = http.StatusConflict
 		}
 		reject(status, operationError(err))
 		return
 	}
 	// Only the committed destination is authoritative. The client filename
 	// can differ after collision handling or folder-upload path resolution.
+	dest := receipt.path
 	recordAuditOperation(r, filename, dest, true, false)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "filename": path.Base(dest), "url": galleryFileURL(dest), "path": dest})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "filename": path.Base(dest), "url": galleryFileURL(dest), "path": dest, "file_id": receipt.fileID})
 }
 
 // Validation is repeated after receipt, while mutations are serialized. The
 // lock protects only validation and commit, never a network response.
-func (s *Server) commitUpload(r *http.Request, p Params, filename, temporary string) (string, error) {
-	return s.commitUploadPrepared(r, p, filename, temporary, nil)
-}
 func (s *Server) commitUploadPrepared(r *http.Request, p Params, filename, temporary string, prepare func(string) error) (string, error) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	return s.commitUploadLocked(r, p, filename, temporary, prepare)
+}
+
+func (s *Server) commitUploadLocked(r *http.Request, p Params, filename, temporary string, prepare func(string) error) (string, error) {
 	if err := r.Context().Err(); err != nil {
 		return "", err
 	}
