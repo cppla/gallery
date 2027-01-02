@@ -244,8 +244,15 @@ def check_queue_controls(binary, cfg, password, seed, data, torrent, source):
             return item
 
         first = add(bare, 'paused')['task']['id']
-        blocker = add('magnet:?xt=urn:btih:' + secrets.token_hex(20), 'queued')['task']['id']
-        wait(lambda: all(task(i).get('metadata_connections') == 0 for i in (first, blocker)), 'two idle magnets')
+        blockers = [add('magnet:?xt=urn:btih:' + secrets.token_hex(20), 'queued')['task']['id'] for _ in range(9)]
+
+        def all_started():
+            tasks = api('magnet_list', {})['tasks']
+            active = {item['id'] for item in tasks
+                      if item['status'] == 'downloading' and item.get('metadata_connections') == 0}
+            return active == {first, *blockers}
+
+        wait(all_started, 'ten concurrent magnets looking for metadata')
         queued = add(magnet, 'queued')['task']['id']
         assert task(queued)['status'] == 'waiting'
         merged = add(magnet, 'paused')
@@ -265,6 +272,8 @@ def check_queue_controls(binary, cfg, password, seed, data, torrent, source):
         wait(lambda: task(queued)['status'] == 'done', 'queued download to take the released slot')
         assert (data / 'queued' / source.name).read_bytes() == source.read_bytes()
         assert live_file.stat().st_ino == inode and task(first)['files_visible']
+        for blocker in blockers:
+            api('magnet_cancel', {'id': blocker})
         services.close()
         api = services.enter_context(gallery(binary, cfg, password))
         paused = task(first)
@@ -278,7 +287,7 @@ def check_queue_controls(binary, cfg, password, seed, data, torrent, source):
         assert live_file.stat().st_ino == inode and live_file.read_bytes() == source.read_bytes()
         reused = source.stat().st_size - (handle.status().total_payload_upload - before_resume)
         assert reused >= 1024 * 1024, 'manual resume downloaded the whole file again'
-        print(f'PASS live tracker update, pause releases its slot, pause survives restart, µTP resume reused {reused} bytes', flush=True)
+        print(f'PASS 10 concurrent magnets, live tracker update, pause lets the 11th start, pause survives restart, µTP resume reused {reused} bytes', flush=True)
 
 
 def check_last_piece(binary, cfg, password, seed, data, replace_file=False):

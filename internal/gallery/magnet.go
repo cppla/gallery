@@ -71,6 +71,7 @@ func (q *magnetQueue) publicTask(job *magnetRecord) publicMagnetTask {
 }
 
 const (
+	magnetConcurrency  = 10
 	magnetHistorySize  = 64
 	maxMagnetLinkBytes = 16384
 )
@@ -234,7 +235,7 @@ func newMagnetQueue(s *Server, run magnetRunner) (*magnetQueue, error) {
 		}
 	}
 	q.ctx, q.stop = context.WithCancel(context.Background())
-	for range 2 {
+	for range magnetConcurrency {
 		q.workers.Go(func() { q.work(s) })
 	}
 	q.notify()

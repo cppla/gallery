@@ -15,7 +15,7 @@ import (
 // free slot so that consecutive downloads normally use the same routing table.
 type magnetDownloader struct {
 	cache   *os.Root
-	slots   [2]sync.Mutex
+	slots   [magnetConcurrency]sync.Mutex
 	routers []string
 }
 
@@ -54,6 +54,10 @@ func (engine *magnetDownloader) warmDHT(local string) func() {
 	}
 }
 
+func dhtCacheName(prefix string, slot int) string {
+	return prefix + strconv.Itoa(slot) + ".cache"
+}
+
 // Give concurrent workers separate snapshots. Only replace a cache entry
 // owned by Gallery, and only with a nonempty, usable routing table.
 func (engine *magnetDownloader) leaseDHT(prefix, signature string, valid func([]byte) bool) ([]byte, func([]byte)) {
@@ -63,7 +67,7 @@ func (engine *magnetDownloader) leaseDHT(prefix, signature string, valid func([]
 			if !lock.TryLock() {
 				continue
 			}
-			name := prefix + strconv.Itoa(slot) + ".cache"
+			name := dhtCacheName(prefix, slot)
 			table, save := engine.dhtSnapshot(name, signature, valid)
 			if save != nil {
 				return table, func(updated []byte) {

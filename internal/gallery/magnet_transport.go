@@ -43,7 +43,8 @@ func (engine *magnetDownloader) libtorrentDHT(ctx context.Context) ([]string, fu
 	raw, save := engine.leaseDHT("magnet-libtorrent-dht-", dhtEndpointSignature, valid)
 	contacts := cleanDHTEndpoints(strings.Fields(string(raw)))
 	if len(contacts) == 0 && engine.cache != nil && ctx.Err() == nil {
-		for _, name := range []string{"magnet-dht-0.cache", "magnet-dht-1.cache"} {
+		for slot := range engine.slots {
+			name := dhtCacheName("magnet-dht-", slot)
 			table, _ := engine.dhtSnapshot(name, dhtCacheSignature, usableDHTTable)
 			for pos := 56; pos+56 <= len(table); pos += 56 {
 				if table[pos] == 6 {

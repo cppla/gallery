@@ -19,10 +19,9 @@ func TestMagnetPauseReleasesSlotAndSurvivesRestart(t *testing.T) {
 	first := addMagnetTest(t, f, 91, "")
 	firstRun := nextMagnetTest(t, started)
 	coreWrite(t, firstRun.stage, "partial.jpg", "received pieces")
-	second := addMagnetTest(t, f, 92, "")
-	nextMagnetTest(t, started)
-	third := addMagnetTest(t, f, 93, "")
-	awaitMagnetTest(t, f, third.ID, "waiting")
+	others := fillRemainingMagnetSlots(t, f, started)
+	queued := addMagnetTest(t, f, 93, "")
+	awaitMagnetTest(t, f, queued.ID, "waiting")
 
 	action := func(name string, job magnetTask) {
 		t.Helper()
@@ -31,22 +30,24 @@ func TestMagnetPauseReleasesSlotAndSurvivesRestart(t *testing.T) {
 			t.Fatalf("%s returned %d: %s", name, status, b)
 		}
 	}
-	action("magnet_pause", third)
-	action("magnet_pause", third)
-	awaitMagnetTest(t, f, third.ID, "paused")
-	action("magnet_resume", third)
-	awaitMagnetTest(t, f, third.ID, "waiting")
+	action("magnet_pause", queued)
+	action("magnet_pause", queued)
+	awaitMagnetTest(t, f, queued.ID, "paused")
+	action("magnet_resume", queued)
+	awaitMagnetTest(t, f, queued.ID, "waiting")
 
 	action("magnet_pause", first)
 	awaitMagnetTest(t, f, first.ID, "paused")
 	next := nextMagnetTest(t, started)
-	if filepath.Base(next.stage) != third.ID {
+	if filepath.Base(next.stage) != queued.ID {
 		t.Fatal("pausing did not give the next queued task its slot")
 	}
 	close(next.finish)
-	awaitMagnetTest(t, f, third.ID, "done")
-	action("magnet_cancel", second)
-	awaitMagnetTest(t, f, second.ID, "cancelled")
+	awaitMagnetTest(t, f, queued.ID, "done")
+	for _, other := range others {
+		action("magnet_cancel", other)
+		awaitMagnetTest(t, f, other.ID, "cancelled")
+	}
 
 	old := f.app.magnets
 	old.close()
@@ -82,7 +83,7 @@ func TestMagnetPauseReleasesSlotAndSurvivesRestart(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"magnet_pause", "magnet_resume"} {
-		if status, _ := f.post(name, Params{"id": third.ID}); status != http.StatusConflict {
+		if status, _ := f.post(name, Params{"id": queued.ID}); status != http.StatusConflict {
 			t.Fatalf("%s accepted a completed task: %d", name, status)
 		}
 		if status, _, _ := f.request("POST", "/api/"+name, Params{"id": first.ID}, nil); status != http.StatusForbidden {

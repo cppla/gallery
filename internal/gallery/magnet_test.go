@@ -56,7 +56,7 @@ func magnetFixture(t *testing.T) (*coreFixture, chan controlledMagnet) {
 	c.Options["username"], c.Options["password"] = "admin", "admin-test"
 	c.Users["uploader"] = map[string]any{"password": "upload-test", "allow_upload": true}
 	f := newCoreFixture(t, c)
-	started := make(chan controlledMagnet, 8)
+	started := make(chan controlledMagnet, magnetConcurrency)
 	runner := func(ctx context.Context, uri, stage string, update func(magnetProgress), prepare magnetPrepare) error {
 		job := controlledMagnet{stage: stage, uri: uri, finish: make(chan error), update: update, prepare: prepare}
 		update(magnetProgress{completed: 3, total: 7})
@@ -223,6 +223,19 @@ func TestMagnetPayloadNameImprovesOnlyUnnamedTasks(t *testing.T) {
 	}
 }
 
+// With one download already running, keep every other worker busy.
+func fillRemainingMagnetSlots(t *testing.T, f *coreFixture, started chan controlledMagnet) []magnetTask {
+	t.Helper()
+	others := make([]magnetTask, magnetConcurrency-1)
+	for i := range others {
+		others[i] = addMagnetTest(t, f, 1000+i, "")
+		if job := nextMagnetTest(t, started); filepath.Base(job.stage) != others[i].ID {
+			t.Fatal("unexpected download while filling the queue")
+		}
+	}
+	return others
+}
+
 func TestMagnetQueueAPI(t *testing.T) {
 	f, started := magnetFixture(t)
 	f.login("uploader", "upload-test")
@@ -260,14 +273,13 @@ func TestMagnetQueueAPI(t *testing.T) {
 	if dupe := addMagnetTest(t, f, 1, "周末"); dupe.ID != first.ID {
 		t.Fatal("duplicate started")
 	}
-	second := addMagnetTest(t, f, 2, "周末")
-	nextMagnetTest(t, started)
-	third := addMagnetTest(t, f, 3, "周末")
-	awaitMagnetTest(t, f, third.ID, "waiting")
-	if status, _ := f.post("magnet_cancel", Params{"id": third.ID}); status != 200 {
+	others := fillRemainingMagnetSlots(t, f, started)
+	queued := addMagnetTest(t, f, 3, "周末")
+	awaitMagnetTest(t, f, queued.ID, "waiting")
+	if status, _ := f.post("magnet_cancel", Params{"id": queued.ID}); status != 200 {
 		t.Fatal(status)
 	}
-	if status, _ := f.post("magnet_cancel", Params{"id": second.ID}); status != 200 {
+	if status, _ := f.post("magnet_cancel", Params{"id": others[0].ID}); status != 200 {
 		t.Fatal(status)
 	}
 	close(active.finish)
@@ -280,9 +292,9 @@ func TestMagnetQueueAPI(t *testing.T) {
 	if err != nil || string(data) != "example" {
 		t.Fatal(err)
 	}
-	awaitMagnetTest(t, f, second.ID, "cancelled")
-	awaitMagnetTest(t, f, third.ID, "cancelled")
-	if again := addMagnetTest(t, f, 3, "周末"); again.ID == third.ID {
+	awaitMagnetTest(t, f, others[0].ID, "cancelled")
+	awaitMagnetTest(t, f, queued.ID, "cancelled")
+	if again := addMagnetTest(t, f, 3, "周末"); again.ID == queued.ID {
 		t.Fatal("cancelled job could not be re-added")
 	}
 }
@@ -375,6 +387,42 @@ func TestMagnetDeleteFinishedRecords(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(f.cfg.Root, result.Result.Path)); err != nil || string(data) != "example" {
 		t.Fatal("removing the completed record changed the saved file")
 	}
+}
+
+func TestMagnetQueueFillsTenSlotsOnRestart(t *testing.T) {
+	f, started := magnetFixture(t)
+	f.login("admin", "admin-test")
+	// Restore a backlog with no further additions to wake up the workers.
+	old := f.app.magnets
+	old.stop()
+	old.workers.Wait()
+	var tasks [12]magnetTask
+	for i := range tasks {
+		tasks[i] = addMagnetTest(t, f, i+1, "")
+	}
+	old.close()
+	restored, err := newMagnetQueue(f.app, old.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app.magnets = restored
+	active := make(map[string]controlledMagnet)
+	for range 10 {
+		job := nextMagnetTest(t, started)
+		active[filepath.Base(job.stage)] = job
+	}
+	for _, task := range tasks[:10] {
+		if _, ok := active[task.ID]; !ok {
+			t.Fatalf("expected %s among the first ten downloads", task.ID)
+		}
+	}
+	awaitMagnetTest(t, f, tasks[10].ID, "waiting")
+	awaitMagnetTest(t, f, tasks[11].ID, "waiting")
+	close(active[tasks[0].ID].finish)
+	if job := nextMagnetTest(t, started); filepath.Base(job.stage) != tasks[10].ID {
+		t.Fatal("the eleventh download did not take the first free slot")
+	}
+	awaitMagnetTest(t, f, tasks[11].ID, "waiting")
 }
 
 func TestMagnetQueueRestarts(t *testing.T) {

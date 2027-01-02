@@ -21,29 +21,32 @@ func TestMagnetDHTReuseAcrossJobsAndRestart(t *testing.T) {
 	copy(table, []byte{0xa1, 0xa2, 2, 0, 0, 0, 0, 3})
 	binary.BigEndian.PutUint32(table[48:52], 1)
 	table[24], table[56] = 1, 6
-	second := bytes.Clone(table)
-	second[24] = 2
-	p1, p2 := filepath.Join(t.TempDir(), "dht.dat"), filepath.Join(t.TempDir(), "dht.dat")
-	end1, end2 := engine.warmDHT(p1), engine.warmDHT(p2)
-	for path, data := range map[string][]byte{p1: table, p2: second} {
-		if err := os.WriteFile(path, data, 0600); err != nil {
+	tables := make([][]byte, magnetConcurrency)
+	finishes := make([]func(), magnetConcurrency)
+	for i := range tables {
+		tables[i] = bytes.Clone(table)
+		tables[i][24] = byte(i + 1)
+		path := filepath.Join(t.TempDir(), "dht.dat")
+		finishes[i] = engine.warmDHT(path)
+		if err := os.WriteFile(path, tables[i], 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	end2()
-	end1()
-	p3 := filepath.Join(t.TempDir(), "dht.dat")
-	end3 := engine.warmDHT(p3)
-	if b, err := os.ReadFile(p3); err != nil || !bytes.Equal(b, table) {
+	for _, finish := range slices.Backward(finishes) {
+		finish()
+	}
+	path := filepath.Join(t.TempDir(), "dht.dat")
+	finish := engine.warmDHT(path)
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, table) {
 		t.Fatalf("sequential job lost the first worker's nodes: %v", err)
 	}
 	// aria2 can save a table containing only its local ID when offline.
 	empty := bytes.Clone(table[:56])
 	binary.BigEndian.PutUint32(empty[48:52], 0)
-	if err := os.WriteFile(p3, empty, 0600); err != nil {
+	if err := os.WriteFile(path, empty, 0600); err != nil {
 		t.Fatal(err)
 	}
-	end3()
+	finish()
 	cache.Close()
 	reopened, err := os.OpenRoot(cacheDir)
 	if err != nil {
@@ -51,7 +54,7 @@ func TestMagnetDHTReuseAcrossJobsAndRestart(t *testing.T) {
 	}
 	defer reopened.Close()
 	engine = &magnetDownloader{cache: reopened}
-	for _, want := range [][]byte{table, second} {
+	for _, want := range tables {
 		work := filepath.Join(t.TempDir(), "dht.dat")
 		defer engine.warmDHT(work)()
 		if got, err := os.ReadFile(work); err != nil || !bytes.Equal(got, want) {
@@ -127,8 +130,12 @@ func TestMagnetLibtorrentDHTReusesOldAndNewNodes(t *testing.T) {
 	if err := cache.WriteFile("magnet-dht-0.cache", append([]byte(dhtCacheSignature), table...), 0600); err != nil {
 		t.Fatal(err)
 	}
+	table[67] = 10
+	if err := cache.WriteFile("magnet-dht-9.cache", append([]byte(dhtCacheSignature), table...), 0600); err != nil {
+		t.Fatal(err)
+	}
 	nodes, finish := engine.libtorrentDHT(t.Context())
-	if !slices.Equal(nodes, []string{"192.0.2.9:51413"}) {
+	if !slices.Equal(nodes, []string{"192.0.2.9:51413", "192.0.2.10:51413"}) {
 		t.Fatalf("lost previous engine's nodes on upgrade: %v", nodes)
 	}
 	finish([]string{"[2001:db8::1]:6881", "192.0.2.42:5555", "192.0.2.42:5555", "no address"})
